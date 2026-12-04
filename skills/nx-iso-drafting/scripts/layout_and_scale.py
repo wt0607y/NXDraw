@@ -203,16 +203,17 @@ def try_layout_views_on_a3(
     if row_w > usable.width + 1e-6 or total_h > usable.height + 1e-6:
         return None
 
-    # Try multiple horizontal anchors: left-aligned (avoids bottom-right title block when Top view exists!) and centered
+    # Try multiple horizontal anchors: leave >= 42mm left margin so Left vertical dims & Datum C fit cleanly!
     anchor_x_candidates = []  # type: List[float]
     if bottom_sizes:
+        anchor_x_candidates.append(usable.xmin + 18.0)
+        anchor_x_candidates.append(usable.xmin + 8.0)
         anchor_x_candidates.append(usable.xmin + 2.0)
-        anchor_x_candidates.append(usable.xmin + max(2.0, (tb["xmin"] - 6.0 - usable.xmin - (fw + 2.0 * ann_pad)) * 0.5))
     anchor_x_candidates.append(usable.xmin + max(0.0, (usable.width - row_w) * 0.5))
 
     for start_x in anchor_x_candidates:
-        # Leave generous top headroom (>= 28mm above Front view) for top dimensions and datums
-        top_y_center = usable.ymax - (row_h / 2.0) - max(8.0, min(14.0, (usable.height - total_h) * 0.25))
+        # Leave generous top headroom (~32mm above Front view) for top callouts + stacked FCF & Datum B
+        top_y_center = usable.ymax - (row_h / 2.0) - max(12.0, min(18.0, (usable.height - total_h) * 0.28))
 
         placements = {}  # type: Dict[str, Dict[str, Any]]
         placed_boxes = []  # type: List[Rect2D]
@@ -380,7 +381,7 @@ class QuadrantLayoutPlanner(object):
             self.occupied.extend(obstacles)
 
     def _within_sheet(self, rect: Rect2D) -> bool:
-        margin = 8.0
+        margin = 4.0
         return (
             rect.xmin >= self.sheet_bounds.xmin + margin
             and rect.ymin >= self.sheet_bounds.ymin + margin

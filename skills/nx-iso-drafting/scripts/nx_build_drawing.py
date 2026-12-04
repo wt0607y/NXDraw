@@ -241,14 +241,25 @@ def set_placement_point(placement_prop: Any, work_view: Any, pt: Any) -> None:
 
 
 def set_origin_point(origin_builder: Any, work_view: Any, pt: Any) -> None:
+    """
+    Set annotation/dimension origin BEFORE Commit() so NX does not fall back to (0,0)
+    and falsely trigger Narrow Dimension leader elbows!
+    """
     import NXOpen  # type: ignore
+    # Try Origin.SetValue first (required by LinearDimensionBuilder / RadialDimensionBuilder!)
+    if hasattr(origin_builder, "Origin"):
+        try:
+            origin_builder.Origin.SetValue(NXOpen.NXObject.Null, work_view, pt)
+        except Exception:
+            try:
+                origin_builder.Origin.SetValue(NXOpen.NXObject.Null, NXOpen.View.Null, pt)
+            except Exception:
+                pass
     if hasattr(origin_builder, "OriginPoint"):
-        origin_builder.OriginPoint = pt
-        return
-    try:
-        origin_builder.Origin.SetValue(NXOpen.NXObject.Null, work_view, pt)
-    except Exception:
-        origin_builder.Origin.SetValue(NXOpen.NXObject.Null, NXOpen.View.Null, pt)
+        try:
+            origin_builder.OriginPoint = pt
+        except Exception:
+            pass
 
 
 def create_views_from_plan(
@@ -473,10 +484,47 @@ def NXOpen_UF_CONST_ARC_TO_ABS(uf: Any) -> int:
 
 
 def apply_dim_style(dim_builder: Any, dim: Dict[str, Any]) -> None:
-    """Configure native NX DimensionStyle for ISO tolerances, fits, Envelope E, TED Basic box, Reference ()."""
+    """
+    Configure native NX DimensionStyle for normal ISO dimensions (NEVER narrow elbow style!),
+    filled solid arrowheads, ISO fits, Envelope E, TED Basic box, Reference ().
+    """
     import NXOpen.Annotations  # type: ignore
 
     dstyle = dim_builder.Style.DimensionStyle
+    # 1. For LINEAR dims only: disable Narrow Dimension mode & center text between arrows!
+    #    (NEVER set TextCentered=True on Radial/Hole dims — that snaps hole callouts onto the circle center!)
+    is_radial_dim = dim.get("dim_type") in ("Diameter", "Thread", "Radius", "PCD")
+    if not is_radial_dim:
+        try:
+            if hasattr(dstyle, "NarrowDisplayType") and hasattr(NXOpen.Annotations, "NarrowDisplayOption"):
+                dstyle.NarrowDisplayType = NXOpen.Annotations.NarrowDisplayOption.NotSet
+        except Exception:
+            pass
+        try:
+            if hasattr(dstyle, "TextCentered"):
+                dstyle.TextCentered = True
+        except Exception:
+            pass
+        try:
+            if hasattr(dstyle, "LineBetweenArrows"):
+                dstyle.LineBetweenArrows = True
+        except Exception:
+            pass
+    else:
+        try:
+            if hasattr(dstyle, "TextCentered"):
+                dstyle.TextCentered = False
+        except Exception:
+            pass
+    try:
+        if hasattr(dim_builder.Style, "LineArrowStyle"):
+            las = dim_builder.Style.LineArrowStyle
+            if hasattr(las, "FirstArrowType"):
+                las.FirstArrowType = NXOpen.Annotations.ArrowheadType.FilledArrow
+            if hasattr(las, "SecondArrowType"):
+                las.SecondArrowType = NXOpen.Annotations.ArrowheadType.FilledArrow
+    except Exception:
+        pass
     if dim.get("is_ted"):
         try:
             dstyle.ToleranceType = NXOpen.Annotations.ToleranceType.Basic
@@ -563,9 +611,19 @@ def create_native_linear_dim(
     orientation: str,
     dim: Dict[str, Any]
 ) -> Any:
-    """Create a real associative NX Linear Dimension between two 2D curves/circles."""
+    """
+    Create a real associative NX Linear Dimension with normal centered straight dimension line
+    (no narrow-dimension elbow!). Snaps origin along the measured axis to the exact midpoint
+    between pt1 and pt2 so NX keeps text centered cleanly between arrows.
+    """
     import NXOpen  # type: ignore
     import NXOpen.Annotations  # type: ignore
+
+    ox, oy = float(origin_xy[0]), float(origin_xy[1])
+    if orientation == "Horizontal":
+        ox = (float(pt1_xy[0]) + float(pt2_xy[0])) / 2.0
+    elif orientation == "Vertical":
+        oy = (float(pt1_xy[1]) + float(pt2_xy[1])) / 2.0
 
     lb = dwg_part.Dimensions.CreateLinearDimensionBuilder(NXOpen.Annotations.Dimension.Null)
     try:
@@ -595,17 +653,27 @@ def create_native_linear_dim(
                 lb.Origin.SetInferRelativeToGeometry(False)
             except Exception:
                 pass
-        set_origin_point(lb.Origin, dwg_part.Views.WorkView, NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0))
+        pt_origin = NXOpen.Point3d(ox, oy, 0.0)
+        set_origin_point(lb.Origin, dwg_part.Views.WorkView, pt_origin)
         committed = lb.Commit()
-        # Explicitly position committed dimension origin in sheet coordinates so NX never snaps it inside the view!
         if committed is not None and hasattr(committed, "AnnotationOrigin"):
             try:
-                committed.AnnotationOrigin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
+                committed.AnnotationOrigin = pt_origin
             except Exception:
                 pass
         return committed
     finally:
         lb.Destroy()
+
+
+def map_dwg_to_model_pt(uf: Any, view_obj: Any, xy: List[float]) -> Any:
+    """Convert a 2D drawing sheet point [x, y] into 3D model space Point3d for NX Leader.SetValue."""
+    import NXOpen  # type: ignore
+    try:
+        m_pt = list(uf.View.MapDrawingToModel(view_obj.Tag, [float(xy[0]), float(xy[1])]))
+        return NXOpen.Point3d(float(m_pt[0]), float(m_pt[1]), float(m_pt[2]))
+    except Exception:
+        return NXOpen.Point3d(float(xy[0]), float(xy[1]), 0.0)
 
 
 def create_native_radial_dim(
@@ -616,7 +684,7 @@ def create_native_radial_dim(
     origin_xy: Tuple[float, float],
     dim: Dict[str, Any]
 ) -> Any:
-    """Create a real associative NX Diameter / Hole Dimension attached to a 2D projected circle."""
+    """Create a real associative NX Diameter / Hole Dimension with horizontal callout text outside the view."""
     import NXOpen  # type: ignore
     import NXOpen.Annotations  # type: ignore
 
@@ -640,11 +708,14 @@ def create_native_radial_dim(
                 rb.Origin.SetInferRelativeToGeometry(False)
             except Exception:
                 pass
-        set_origin_point(rb.Origin, dwg_part.Views.WorkView, NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0))
+        pt_origin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
+        # Note: For RadialDimensionBuilder, set OriginPoint only (calling Origin.SetValue locks it to hole center!)
+        if hasattr(rb.Origin, "OriginPoint"):
+            rb.Origin.OriginPoint = pt_origin
         committed = rb.Commit()
         if committed is not None and hasattr(committed, "AnnotationOrigin"):
             try:
-                committed.AnnotationOrigin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
+                committed.AnnotationOrigin = pt_origin
             except Exception:
                 pass
         return committed
@@ -653,6 +724,7 @@ def create_native_radial_dim(
 
 
 def create_native_datum_symbol(
+    uf: Any,
     dwg_part: Any,
     view_obj: Any,
     target_obj: Any,
@@ -660,7 +732,10 @@ def create_native_datum_symbol(
     origin_xy: Tuple[float, float],
     label: str
 ) -> Any:
-    """Create a real native NX ISO Datum Feature Symbol (filled/open triangle + boxed letter)."""
+    """
+    Create a real native NX ISO Datum Feature Symbol with FILLED DATUM TRIANGLE (FilledDatum)
+    and a short strictly vertical or horizontal stem (mapping anchor_xy via MapDrawingToModel).
+    """
     import NXOpen  # type: ignore
     import NXOpen.Annotations  # type: ignore
 
@@ -670,17 +745,27 @@ def create_native_datum_symbol(
     try:
         if hasattr(db, "Letter"):
             db.Letter = label
+        try:
+            if hasattr(db.Style, "LineArrowStyle") and hasattr(db.Style.LineArrowStyle, "FirstArrowType"):
+                db.Style.LineArrowStyle.FirstArrowType = NXOpen.Annotations.ArrowheadType.FilledDatumArrow
+        except Exception:
+            pass
         ld = dwg_part.Annotations.CreateLeaderData()
-        ld.Leader.SetValue(
-            target_obj, view_obj,
-            NXOpen.Point3d(float(anchor_xy[0]), float(anchor_xy[1]), 0.0)
-        )
+        try:
+            ld.Arrowhead = NXOpen.Annotations.LeaderData.ArrowheadType.FilledDatum
+        except Exception:
+            try:
+                ld.Arrowhead = NXOpen.Annotations.LeaderData.ArrowheadType.Datum
+            except Exception:
+                pass
+        ld.Leader.SetValue(target_obj, view_obj, map_dwg_to_model_pt(uf, view_obj, anchor_xy))
         db.Leader.Leaders.Append(ld)
-        set_origin_point(db.Origin, dwg_part.Views.WorkView, NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0))
+        pt_origin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
+        set_origin_point(db.Origin, dwg_part.Views.WorkView, pt_origin)
         committed = db.Commit()
         if committed is not None and hasattr(committed, "AnnotationOrigin"):
             try:
-                committed.AnnotationOrigin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
+                committed.AnnotationOrigin = pt_origin
             except Exception:
                 pass
         return committed
@@ -689,14 +774,20 @@ def create_native_datum_symbol(
 
 
 def create_native_fcf(
+    uf: Any,
     dwg_part: Any,
     view_obj: Any,
     target_obj: Any,
     anchor_xy: List[float],
     origin_xy: Tuple[float, float],
-    gdt: Dict[str, Any]
+    gdt: Dict[str, Any],
+    attach_leader: bool = True
 ) -> Any:
-    """Create a real native NX Feature Control Frame (GD&T box with ISO symbols, 0M, CZ, datums)."""
+    """
+    Create a real native NX Feature Control Frame:
+    - For surface/edge FCFs (attach_leader=True): SOLID FILLED ARROW (FilledArrow) with short orthogonal leader!
+    - For hole/FOS FCFs stacked directly under their callout dimension (attach_leader=False): leader_count=0!
+    """
     import NXOpen  # type: ignore
     import NXOpen.Annotations  # type: ignore
 
@@ -721,7 +812,12 @@ def create_native_fcf(
         }
         fb.Characteristic = char_map.get(gdt["symbol"], char_enum.Position)
 
-        # Edit existing row 0 of FeatureControlFrameDataList (NX creates a default 0.0 row!)
+        try:
+            if hasattr(fb.Style, "LineArrowStyle") and hasattr(fb.Style.LineArrowStyle, "FirstArrowType"):
+                fb.Style.LineArrowStyle.FirstArrowType = NXOpen.Annotations.ArrowheadType.FilledArrow
+        except Exception:
+            pass
+
         data_b = None
         if fb.FeatureControlFrameDataList.Length > 0:
             data_b = fb.FeatureControlFrameDataList.FindItem(0)
@@ -751,7 +847,6 @@ def create_native_fcf(
             if hasattr(data_b, "ProjectedValue"):
                 data_b.ProjectedValue = "{0:g}".format(float(gdt["projected_zone_height_mm"]))
 
-        # Assign up to 3 datum compartments with optional M/L material modifiers
         datum_list = gdt.get("datums", [])
         datum_slots = ["PrimaryDatumReference", "SecondaryDatumReference", "TertiaryDatumReference"]
         for idx, dref in enumerate(datum_list[:3]):
@@ -765,19 +860,21 @@ def create_native_fcf(
                 else:
                     slot.MaterialCondition = NXOpen.Annotations.DatumReferenceBuilder.DatumReferenceMaterialCondition.NotSet
 
-        if target_obj is not None:
+        if attach_leader and target_obj is not None:
             ld = dwg_part.Annotations.CreateLeaderData()
-            ld.Leader.SetValue(
-                target_obj, view_obj,
-                NXOpen.Point3d(float(anchor_xy[0]), float(anchor_xy[1]), 0.0)
-            )
+            try:
+                ld.Arrowhead = NXOpen.Annotations.LeaderData.ArrowheadType.FilledArrow
+            except Exception:
+                pass
+            ld.Leader.SetValue(target_obj, view_obj, map_dwg_to_model_pt(uf, view_obj, anchor_xy))
             fb.Leader.Leaders.Append(ld)
 
-        set_origin_point(fb.Origin, dwg_part.Views.WorkView, NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0))
+        pt_origin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
+        set_origin_point(fb.Origin, dwg_part.Views.WorkView, pt_origin)
         committed = fb.Commit()
         if committed is not None and hasattr(committed, "AnnotationOrigin"):
             try:
-                committed.AnnotationOrigin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
+                committed.AnnotationOrigin = pt_origin
             except Exception:
                 pass
         return committed
@@ -786,6 +883,7 @@ def create_native_fcf(
 
 
 def create_native_surface_finish(
+    uf: Any,
     dwg_part: Any,
     view_obj: Any,
     target_obj: Any,
@@ -809,16 +907,14 @@ def create_native_surface_finish(
                 pass
         if target_obj is not None:
             ld = dwg_part.Annotations.CreateLeaderData()
-            ld.Leader.SetValue(
-                target_obj, view_obj,
-                NXOpen.Point3d(float(anchor_xy[0]), float(anchor_xy[1]), 0.0)
-            )
+            ld.Leader.SetValue(target_obj, view_obj, map_dwg_to_model_pt(uf, view_obj, anchor_xy))
             sb.Leader.Leaders.Append(ld)
-        set_origin_point(sb.Origin, dwg_part.Views.WorkView, NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0))
+        pt_origin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
+        set_origin_point(sb.Origin, dwg_part.Views.WorkView, pt_origin)
         committed = sb.Commit()
         if committed is not None and hasattr(committed, "AnnotationOrigin"):
             try:
-                committed.AnnotationOrigin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
+                committed.AnnotationOrigin = pt_origin
             except Exception:
                 pass
         return committed
@@ -904,17 +1000,35 @@ def place_general_notes(dwg_part: Any, notes: List[str], profile: Dict[str, Any]
         try:
             nb.Text.TextBlock.SetText(lines)
             if hasattr(nb.Style, "LetteringStyle"):
+                ls = nb.Style.LetteringStyle
                 try:
-                    nb.Style.LetteringStyle.GeneralTextSize = 2.6
+                    ls.GeneralTextSize = 2.6
+                except Exception:
+                    pass
+                # Strictly LEFT-ALIGNED technical notes!
+                try:
+                    ls.HorizontalTextJustification = NXOpen.Annotations.TextJustification.Left
+                except Exception:
+                    pass
+                try:
+                    ls.AlignPosition = NXOpen.Annotations.AlignmentPosition.TopLeft
                 except Exception:
                     pass
             set_origin_point(nb.Origin, dwg_part.Views.WorkView, origin)
             committed = nb.Commit()
-            if committed is not None and hasattr(committed, "AnnotationOrigin"):
+            if committed is not None:
                 try:
-                    committed.AnnotationOrigin = origin
+                    lp = committed.GetLetteringPreferences()
+                    lp.HorizontalTextJustification = NXOpen.Annotations.TextJustification.Left
+                    lp.AlignmentPosition = NXOpen.Annotations.AlignmentPosition.TopLeft
+                    committed.SetLetteringPreferences(lp)
                 except Exception:
                     pass
+                if hasattr(committed, "AnnotationOrigin"):
+                    try:
+                        committed.AnnotationOrigin = origin
+                    except Exception:
+                        pass
             report["general_notes_placed"] = True
             report["legacy_notes_removed"] = removed_legacy
         finally:
@@ -1019,12 +1133,19 @@ def place_native_annotations(
         cy = max(sheet_bounds.ymin + h / 2.0 + 4.0, min(sheet_bounds.ymax - h / 2.0 - 4.0, cy))
         return (round(cx, 2), round(cy, 2), fq)
 
+    # Track which features have a stacked hole FCF so we reserve space right below their hole callout!
+    feats_with_dim_fcf = set([
+        g["feat_id"] for g in plan.get("gdt_frames", []) if g.get("attach_target") == "DIMENSION_LINE"
+    ])
+    dim_meta_by_feat = {}  # type: Dict[str, Dict[str, Any]]
+
     # 1. Native Dimensions: place Linear/Envelope/CoordX/CoordY FIRST (clean nested tiers!),
-    #    then Radial/Hole callouts so hole leaders never push linear dims off their natural sides!
+    #    then Radial/Hole callouts (with extra reserved vertical room below for stacked FCFs!).
     def dim_sort_key(d: Dict[str, Any]) -> Tuple[int, float]:
         is_radial = 1 if d.get("dim_type") in ("Diameter", "Thread", "Radius", "PCD") else 0
         return (is_radial, float(d.get("nominal", 0.0)))
 
+    radial_right_tier = 0
     for dim in sorted(plan.get("dimensions", []), key=dim_sort_key):
         did = dim["dim_id"]
         vid = dim["view_id"]
@@ -1048,12 +1169,28 @@ def place_native_annotations(
                 if not matching_c:
                     matching_c = sorted(g["circles"], key=lambda c: abs(c["diam_model"] - target_d))[:1]
                 if matching_c:
-                    c = sorted(matching_c, key=lambda item: -math.hypot(item["cx"] - vcx, item["cy"] - vcy))[0]
-                    # Route hole leaders into open Right/Top-Right or Top-Left diagonal outside linear dim tiers
-                    r_quad = "Right" if c["cx"] >= vcx else "Top"
-                    ox, oy, _ = pick_pos(did, vid, c["cx"], c["cy"], 38.0, 10.0, r_quad)
+                    has_stacked_fcf = fid in feats_with_dim_fcf
+                    two_line_tol = (dim.get("upper_tol") is not None and dim.get("lower_tol") is not None and abs(float(dim["upper_tol"]) + float(dim["lower_tol"])) > 1e-9)
+                    block_w = 64.0 if has_stacked_fcf else 36.0
+                    block_h = 18.0 if has_stacked_fcf else 9.0
+                    # Prefer top-left hole for Diameter (0M clearance) so it sits cleanly ABOVE top-left; top-right for threads
+                    left_top = [item for item in matching_c if item["cx"] < vcx]
+                    right_top = [item for item in matching_c if item["cx"] >= vcx]
+                    if dtype == "Diameter" and left_top:
+                        c = sorted(left_top, key=lambda item: (-item["cy"], item["cx"]))[0]
+                        ox = max(g["bbox"].xmin + 36.0, min(vcx - 8.0, c["cx"] + 28.0))
+                        oy = min(sheet_bounds.ymax - 7.0, g["bbox"].ymax + 34.0)
+                    else:
+                        pool = right_top if right_top else matching_c
+                        c = sorted(pool, key=lambda item: (-item["cy"], -item["cx"]))[0]
+                        ox = g["bbox"].xmax + 38.0
+                        oy = min(sheet_bounds.ymax - 12.0, g["bbox"].ymax + 20.0 - radial_right_tier * 22.0)
+                        radial_right_tier += 1
+                    if vid in planners:
+                        planners[vid].occupied.append(Rect2D(ox - 10.0, oy - block_h, ox + block_w, oy + 6.0))
                     created_dim = create_native_radial_dim(dwg_part, vobj, c["obj"], [c["cx"], c["cy"]], (ox, oy), dim)
                     dim_objects_by_feat[fid] = (created_dim, (ox, oy))
+                    dim_meta_by_feat[fid] = {"pos": (ox, oy), "two_line": two_line_tol}
                     native_stats["dims_native"] += 1
 
             elif dtype in ("OverallEnvelope", "Linear", "Depth"):
@@ -1062,26 +1199,28 @@ def place_native_annotations(
                     if pair is None:
                         vs = sorted(g["lines_v"], key=lambda l: l["x"])
                         pair = (vs[0], vs[-1])
-                    ox, oy, _ = pick_pos(did, vid, (pair[0]["x"] + pair[1]["x"]) / 2.0, vcy, 24.0, 8.0, quad)
+                    mid_x = (pair[0]["x"] + pair[1]["x"]) / 2.0
+                    h_w = 88.0 if dtype == "OverallEnvelope" else 24.0
+                    ox, oy, _ = pick_pos(did, vid, mid_x, vcy, h_w, 8.0, quad)
                     created_dim = create_native_linear_dim(
                         dwg_part, vobj, pair[0]["obj"], pair[0]["mid"], pair[1]["obj"], pair[1]["mid"],
-                        (ox, oy), "Horizontal", dim
+                        (mid_x, oy), "Horizontal", dim
                     )
-                    dim_objects_by_feat[fid] = (created_dim, (ox, oy))
+                    dim_objects_by_feat[fid] = (created_dim, (mid_x, oy))
                     native_stats["dims_native"] += 1
                 elif len(g["lines_h"]) >= 2:
                     pair = find_matching_span_pair(g["lines_h"], "y", nom_dwg, tol=max(1.2, nom_dwg * 0.06))
                     if pair is None:
                         hs = sorted(g["lines_h"], key=lambda l: l["y"])
                         pair = (hs[0], hs[-1])
-                    # Vertical dimension footprint is narrow horizontally (9mm) and tall vertically (22mm)!
-                    v_quad = "Right" if quad == "Right" else ("Left" if g["bbox"].xmin > 48.0 else "Right")
-                    ox, oy, _ = pick_pos(did, vid, vcx, (pair[0]["y"] + pair[1]["y"]) / 2.0, 9.0, 22.0, v_quad)
+                    mid_y = (pair[0]["y"] + pair[1]["y"]) / 2.0
+                    v_quad = "Left" if (quad == "Left" and g["bbox"].xmin > 44.0) else "Right"
+                    ox, oy, _ = pick_pos(did, vid, vcx, mid_y, 9.0, 22.0, v_quad)
                     created_dim = create_native_linear_dim(
                         dwg_part, vobj, pair[0]["obj"], pair[0]["mid"], pair[1]["obj"], pair[1]["mid"],
-                        (ox, oy), "Vertical", dim
+                        (ox, mid_y), "Vertical", dim
                     )
-                    dim_objects_by_feat[fid] = (created_dim, (ox, oy))
+                    dim_objects_by_feat[fid] = (created_dim, (ox, mid_y))
                     native_stats["dims_native"] += 1
 
             elif dtype in ("CoordX", "CoordY"):
@@ -1096,13 +1235,15 @@ def place_native_annotations(
                     mid_y = (pair[0]["cy"] + pair[1]["cy"]) / 2.0
                     if orient == "Horizontal":
                         ox, oy, _ = pick_pos(did, vid, mid_x, mid_y, 24.0, 8.0, quad)
+                        dim_pt = (mid_x, oy)
                     else:
-                        v_quad = "Right" if quad == "Right" else ("Left" if g["bbox"].xmin > 48.0 else "Right")
+                        v_quad = "Left" if (quad == "Left" and g["bbox"].xmin > 44.0) else "Right"
                         ox, oy, _ = pick_pos(did, vid, mid_x, mid_y, 9.0, 22.0, v_quad)
+                        dim_pt = (ox, mid_y)
                     created_dim = create_native_linear_dim(
                         dwg_part, vobj, pair[0]["obj"], [pair[0]["cx"], pair[0]["cy"]],
                         pair[1]["obj"], [pair[1]["cx"], pair[1]["cy"]],
-                        (ox, oy), orient, dim
+                        dim_pt, orient, dim
                     )
                     native_stats["dims_native"] += 1
         except Exception as exc:
@@ -1112,7 +1253,7 @@ def place_native_annotations(
             native_stats["fallbacks"] += 1
             report.setdefault("warnings", []).append("Dim '{0}' ({1}={2}) had no matching 2D curve pair in '{3}'.".format(did, dtype, dim["nominal"], vid))
 
-    # 2. Native Datum Feature Symbols (A, B, C)
+    # 2. Native Datum Feature Symbols (A, B, C): STRICTLY ORTHOGONAL short stub (vertical/horizontal) + FilledDatum triangle!
     for d in plan.get("datums", []):
         lbl = d["datum_label"]
         vid = d["view_id"]
@@ -1121,27 +1262,43 @@ def place_native_annotations(
         if vobj is None or g is None or g["bbox"] is None:
             continue
         try:
-            # Attach Datum A to bottommost horizontal line in Top/Section view; B/C to outer edges in Front view
             target_line = None
-            quad = "Bottom"
+            anchor_pt = None
+            origin_pt = None
             if lbl == "A" and g["lines_h"]:
+                # Bottom datum face -> short VERTICAL stub straight DOWN
                 target_line = sorted(g["lines_h"], key=lambda l: (l["y"], -l["len"]))[0]
-                quad = "Bottom"
+                ax = max(target_line["x1"] + 6.0, min(target_line["x2"] - 6.0, g["bbox"].center[0] - 12.0))
+                ay = target_line["y"]
+                anchor_pt = [ax, ay]
+                origin_pt = (ax, ay - 14.0)
             elif lbl == "B" and g["lines_h"]:
+                # Top datum edge -> short VERTICAL stub straight UP (right of center to stay clear of top-left hole callout)
                 target_line = sorted(g["lines_h"], key=lambda l: (-l["y"], -l["len"]))[0]
-                quad = "Top"
+                ax = max(target_line["x1"] + 4.0, min(target_line["x2"] - 4.0, g["bbox"].xmax - 12.0))
+                ay = target_line["y"]
+                anchor_pt = [ax, ay]
+                origin_pt = (ax, ay + 12.0)
             elif g["lines_v"]:
+                # Left datum edge -> short HORIZONTAL stub straight LEFT (below vertical dim tiers)
                 target_line = sorted(g["lines_v"], key=lambda l: (l["x"], -l["len"]))[0]
-                quad = "Left"
-            if target_line is not None:
-                ox, oy, _ = pick_pos("DATUM_" + lbl, vid, target_line["mid"][0], target_line["mid"][1], 14.0, 12.0, quad)
-                create_native_datum_symbol(dwg_part, vobj, target_line["obj"], target_line["mid"], (ox, oy), lbl)
+                ax = target_line["x"]
+                ay = max(target_line["y1"] + 4.0, min(target_line["y2"] - 4.0, g["bbox"].ymin + 6.0))
+                anchor_pt = [ax, ay]
+                origin_pt = (ax - 14.0, ay)
+
+            if target_line is not None and anchor_pt is not None and origin_pt is not None:
+                create_native_datum_symbol(uf, dwg_part, vobj, target_line["obj"], anchor_pt, origin_pt, lbl)
+                if vid in planners:
+                    planners[vid].occupied.append(Rect2D(origin_pt[0] - 7.0, origin_pt[1] - 7.0, origin_pt[0] + 7.0, origin_pt[1] + 7.0))
                 native_stats["datums_native"] += 1
         except Exception as exc:
             native_stats["fallbacks"] += 1
             report.setdefault("warnings", []).append("Native Datum '{0}' error: {1}".format(lbl, exc))
 
-    # 3. Native Feature Control Frames (GD&T)
+    # 3. Native Feature Control Frames (GD&T):
+    #    - Hole / DIMENSION_LINE FCFs: stacked DIRECTLY underneath their callout dimension (leader_count=0)!
+    #    - Surface / SURFACE_OR_EDGE FCFs: SOLID FILLED ARROW + strictly VERTICAL short leader stub!
     for gdt in plan.get("gdt_frames", []):
         gid = gdt["gdt_id"]
         vid = gdt["view_id"]
@@ -1153,29 +1310,37 @@ def place_native_annotations(
 
         target_obj = None
         anchor_xy = list(g["bbox"].center)
-        quad = "Right"
+        attach_leader = True
 
-        if gdt["attach_target"] == "DIMENSION_LINE" and fid in dim_objects_by_feat:
-            dim_obj, dim_pos = dim_objects_by_feat[fid]
-            target_obj = dim_obj
-            anchor_xy = [dim_pos[0], dim_pos[1]]
-            # Place FCF neatly right/below its parent hole callout with realistic 64mm width footprint!
-            quad = "Right"
+        if gdt["attach_target"] == "DIMENSION_LINE" and fid in dim_meta_by_feat:
+            # Stack directly under hole callout with NO redundant leader!
+            meta = dim_meta_by_feat[fid]
+            dx, dy = meta["pos"]
+            y_drop = 9.0 if meta.get("two_line") else 5.5
+            ox, oy = dx, dy - y_drop
+            attach_leader = False
         elif g["lines_h"]:
             if gdt["symbol"] == "Flatness":
                 line = sorted(g["lines_h"], key=lambda l: (l["y"], -l["len"]))[0]
-                quad = "Bottom"
-                anchor_xy = [g["bbox"].xmin + 22.0, line["mid"][1]]
+                ax = max(line["x1"] + 6.0, min(line["x2"] - 6.0, g["bbox"].center[0] + 18.0))
+                ay = line["y"]
+                target_obj = line["obj"]
+                anchor_xy = [ax, ay]
+                # Strictly VERTICAL short leader down from bottom face (right of Datum A)
+                ox, oy = ax, ay - 14.0
             else:
                 line = sorted(g["lines_h"], key=lambda l: (-l["y"], -l["len"]))[0]
-                quad = "Top"
-                anchor_xy = [g["bbox"].xmin + 26.0, line["mid"][1]]
-            target_obj = line["obj"]
+                ax = max(line["x1"] + 6.0, min(line["x2"] - 6.0, g["bbox"].center[0] + 8.0))
+                ay = line["y"]
+                target_obj = line["obj"]
+                anchor_xy = [ax, ay]
+                # Strictly VERTICAL short leader up from top pad face
+                ox, oy = ax, ay + 14.0
+        else:
+            ox, oy, _ = pick_pos(gid, vid, anchor_xy[0], anchor_xy[1], 44.0, 10.0, "Right")
 
-        fcf_w = 64.0 if len(gdt.get("datums", [])) >= 2 else 36.0
-        ox, oy, _ = pick_pos(gid, vid, anchor_xy[0], anchor_xy[1], fcf_w, 10.0, quad)
         try:
-            create_native_fcf(dwg_part, vobj, target_obj, anchor_xy, (ox, oy), gdt)
+            create_native_fcf(uf, dwg_part, vobj, target_obj, anchor_xy, (ox, oy), gdt, attach_leader=attach_leader)
             native_stats["fcfs_native"] += 1
         except Exception as exc:
             native_stats["fallbacks"] += 1
@@ -1191,18 +1356,25 @@ def place_native_annotations(
             except Exception:
                 pass
 
-    # 4. Native Surface Finish Symbols (Ra)
+    # 4. Native Surface Finish Symbols (Ra) placed cleanly on top & bottom horizontal faces of V_TOP
     for idx, sf in enumerate(plan.get("surface_finish", [])):
         fid = sf["feat_id"]
         ra = sf["ra_um"]
-        # Attach to Top/Section view horizontal face lines
         target_vid = "V_TOP" if "V_TOP" in created_views else (list(created_views.keys())[0] if created_views else None)
         if target_vid and view_geom.get(target_vid) and view_geom[target_vid]["lines_h"]:
             g = view_geom[target_vid]
-            line = sorted(g["lines_h"], key=lambda l: (l["y"] if idx == 0 else -l["y"], -l["len"]))[0]
-            ox, oy, _ = pick_pos("SF_{0}".format(idx), target_vid, line["mid"][0] + 15.0 * (idx + 1), line["mid"][1], 14.0, 10.0, "Bottom" if idx == 0 else "Top")
+            if idx == 0:
+                line = sorted(g["lines_h"], key=lambda l: (l["y"], -l["len"]))[0]
+                ax = min(line["x2"] - 4.0, g["bbox"].xmax - 12.0)
+                ay = line["y"]
+                ox, oy = ax + 8.0, ay - 10.0
+            else:
+                line = sorted(g["lines_h"], key=lambda l: (-l["y"], -l["len"]))[0]
+                ax = max(line["x1"] + 4.0, g["bbox"].xmin + 14.0)
+                ay = line["y"]
+                ox, oy = ax - 8.0, ay + 10.0
             try:
-                create_native_surface_finish(dwg_part, created_views[target_vid], line["obj"], line["mid"], (ox, oy), ra)
+                create_native_surface_finish(uf, dwg_part, created_views[target_vid], line["obj"], [ax, ay], (ox, oy), ra)
                 native_stats["sf_native"] += 1
             except Exception as exc:
                 report.setdefault("warnings", []).append("SurfaceFinish '{0}' note: {1}".format(fid, exc))
