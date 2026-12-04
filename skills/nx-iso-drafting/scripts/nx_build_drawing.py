@@ -733,8 +733,9 @@ def create_native_datum_symbol(
     label: str
 ) -> Any:
     """
-    Create a real native NX ISO Datum Feature Symbol with FILLED DATUM TRIANGLE (FilledDatum)
-    and a short strictly vertical or horizontal stem (mapping anchor_xy via MapDrawingToModel).
+    Create a real native NX ISO Datum Feature Symbol:
+    - Filled datum triangle with FLAT BASE flush on surface (FilledDatum / FilledDatumArrow)
+    - Origin.Anchor = MidCenter (4) so stem connects cleanly to CENTER of the datum box (not its corner/side!)
     """
     import NXOpen  # type: ignore
     import NXOpen.Annotations  # type: ignore
@@ -745,29 +746,65 @@ def create_native_datum_symbol(
     try:
         if hasattr(db, "Letter"):
             db.Letter = label
+
+        # Set Anchor = MidCenter (4) so stem meets the center of box [A]/[B]/[C]
         try:
-            if hasattr(db.Style, "LineArrowStyle") and hasattr(db.Style.LineArrowStyle, "FirstArrowType"):
-                db.Style.LineArrowStyle.FirstArrowType = NXOpen.Annotations.ArrowheadType.FilledDatumArrow
+            db.Origin.Anchor = NXOpen.Annotations.OriginBuilder.AlignmentPosition.MidCenter
         except Exception:
             pass
+
         ld = dwg_part.Annotations.CreateLeaderData()
+        ld.Leader.SetValue(target_obj, view_obj, map_dwg_to_model_pt(uf, view_obj, anchor_xy))
+        db.Leader.Leaders.Append(ld)
+
+        # CRITICAL NX 12~2606 RULE: Set LeaderType.ValueOf(4) (Datum base-on-surface terminator)
+        # + FilledDatum (17) + LeaderSide.ValueOf(1/2) on the ENUM CLASS (not MemberType)!
+        try:
+            ld.TerminatorType = NXOpen.Annotations.LeaderData.LeaderType.ValueOf(4)
+        except Exception:
+            pass
         try:
             ld.Arrowhead = NXOpen.Annotations.LeaderData.ArrowheadType.FilledDatum
         except Exception:
             try:
-                ld.Arrowhead = NXOpen.Annotations.LeaderData.ArrowheadType.Datum
+                ld.Arrowhead = NXOpen.Annotations.LeaderData.ArrowheadType.ValueOf(17)
             except Exception:
                 pass
-        ld.Leader.SetValue(target_obj, view_obj, map_dwg_to_model_pt(uf, view_obj, anchor_xy))
-        db.Leader.Leaders.Append(ld)
+        try:
+            ld.StubSide = NXOpen.Annotations.LeaderSide.ValueOf(1)
+        except Exception:
+            pass
+        try:
+            ld.StubSize = 0.0
+        except Exception:
+            pass
+        try:
+            if hasattr(db.Style, "LineArrowStyle"):
+                las = db.Style.LineArrowStyle
+                if hasattr(las, "FirstArrowType"):
+                    las.FirstArrowType = NXOpen.Annotations.ArrowheadType.FilledDatumArrow
+                if hasattr(las, "SecondArrowType"):
+                    las.SecondArrowType = NXOpen.Annotations.ArrowheadType.FilledDatumArrow
+                if hasattr(las, "LeaderOrientation"):
+                    las.LeaderOrientation = NXOpen.Annotations.LeaderSide.ValueOf(2)
+        except Exception:
+            pass
+
         pt_origin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
         set_origin_point(db.Origin, dwg_part.Views.WorkView, pt_origin)
         committed = db.Commit()
-        if committed is not None and hasattr(committed, "AnnotationOrigin"):
+        if committed is not None:
             try:
-                committed.AnnotationOrigin = pt_origin
+                lp = committed.GetLineAndArrowPreferences()
+                lp.FirstArrowType = NXOpen.Annotations.ArrowheadType.FilledDatumArrow
+                committed.SetLineAndArrowPreferences(lp)
             except Exception:
                 pass
+            if hasattr(committed, "AnnotationOrigin"):
+                try:
+                    committed.AnnotationOrigin = pt_origin
+                except Exception:
+                    pass
         return committed
     finally:
         db.Destroy()
@@ -891,7 +928,7 @@ def create_native_surface_finish(
     origin_xy: Tuple[float, float],
     ra_um: float
 ) -> Any:
-    """Create a real native NX ISO Surface Finish symbol (Ra)."""
+    """Create a real native NX ISO Surface Finish symbol (Ra) with SOLID FILLED ARROWHEAD."""
     import NXOpen  # type: ignore
     import NXOpen.Annotations  # type: ignore
 
@@ -899,24 +936,52 @@ def create_native_surface_finish(
         NXOpen.Annotations.DraftingSurfaceFinish.Null
     )
     try:
-        sb.A1 = "Ra {0:g}".format(float(ra_um))
+        # In ISO 1302:2002 / GB/T 131-2006 (standard 4), use ModifierMaterialRemovalRequired (with horizontal top bar) + field C!
         if hasattr(sb, "Finish"):
             try:
-                sb.Finish = NXOpen.Annotations.DraftingSurfaceFinishBuilder.FinishType.MaterialRemovalRequired
+                sb.Finish = sb.FinishType.ModifierMaterialRemovalRequired
+            except Exception:
+                try:
+                    sb.Finish = NXOpen.Annotations.DraftingSurfaceFinishBuilder.FinishType.ValueOf(4)
+                except Exception:
+                    pass
+        if hasattr(sb, "C"):
+            sb.C = "Ra{0:g}".format(float(ra_um))
+        if hasattr(sb, "SingleRoughnessValue"):
+            try:
+                sb.SingleRoughnessValue = False
             except Exception:
                 pass
         if target_obj is not None:
             ld = dwg_part.Annotations.CreateLeaderData()
             ld.Leader.SetValue(target_obj, view_obj, map_dwg_to_model_pt(uf, view_obj, anchor_xy))
             sb.Leader.Leaders.Append(ld)
+            # Set SOLID FILLED ARROWHEAD AFTER SetValue & Append!
+            try:
+                ld.Arrowhead = NXOpen.Annotations.LeaderData.ArrowheadType.FilledArrow
+            except Exception:
+                pass
+        try:
+            if hasattr(sb.Style, "LineArrowStyle") and hasattr(sb.Style.LineArrowStyle, "FirstArrowType"):
+                sb.Style.LineArrowStyle.FirstArrowType = NXOpen.Annotations.ArrowheadType.FilledArrow
+        except Exception:
+            pass
+
         pt_origin = NXOpen.Point3d(float(origin_xy[0]), float(origin_xy[1]), 0.0)
         set_origin_point(sb.Origin, dwg_part.Views.WorkView, pt_origin)
         committed = sb.Commit()
-        if committed is not None and hasattr(committed, "AnnotationOrigin"):
+        if committed is not None:
             try:
-                committed.AnnotationOrigin = pt_origin
+                lp = committed.GetLineAndArrowPreferences()
+                lp.FirstArrowType = NXOpen.Annotations.ArrowheadType.FilledArrow
+                committed.SetLineAndArrowPreferences(lp)
             except Exception:
                 pass
+            if hasattr(committed, "AnnotationOrigin"):
+                try:
+                    committed.AnnotationOrigin = pt_origin
+                except Exception:
+                    pass
         return committed
     finally:
         sb.Destroy()
@@ -1273,9 +1338,9 @@ def place_native_annotations(
                 anchor_pt = [ax, ay]
                 origin_pt = (ax, ay - 14.0)
             elif lbl == "B" and g["lines_h"]:
-                # Top datum edge -> short VERTICAL stub straight UP (right of center to stay clear of top-left hole callout)
+                # Top datum edge -> short VERTICAL stub straight UP (clear right of [234])
                 target_line = sorted(g["lines_h"], key=lambda l: (-l["y"], -l["len"]))[0]
-                ax = max(target_line["x1"] + 4.0, min(target_line["x2"] - 4.0, g["bbox"].xmax - 12.0))
+                ax = max(target_line["x1"] + 4.0, min(target_line["x2"] - 4.0, g["bbox"].xmax - 8.0))
                 ay = target_line["y"]
                 anchor_pt = [ax, ay]
                 origin_pt = (ax, ay + 12.0)
@@ -1367,7 +1432,7 @@ def place_native_annotations(
                 line = sorted(g["lines_h"], key=lambda l: (l["y"], -l["len"]))[0]
                 ax = min(line["x2"] - 4.0, g["bbox"].xmax - 12.0)
                 ay = line["y"]
-                ox, oy = ax + 8.0, ay - 10.0
+                ox, oy = ax + 10.0, ay - 16.0
             else:
                 line = sorted(g["lines_h"], key=lambda l: (-l["y"], -l["len"]))[0]
                 ax = max(line["x1"] + 4.0, g["bbox"].xmin + 14.0)
