@@ -1,0 +1,57 @@
+{
+  "profile_version": "2.0.0",
+  "nx_discovery": {
+    "preferred_versions": ["2606", "12.0"],
+    "template_subpath": "ZNX_Template\\NX_Template File",
+    "pax_filename": "58ugs_drawing_templates_simpl_chinese.pax",
+    "part_a3_template_name": "A3 - 58",
+    "part_a3_template_file": "58A3-noviews-template.prt",
+    "asm_a3_template_name": "A3 - 装配 58",
+    "asm_a3_template_file": "58A3-noviews-asm-template.prt",
+    "drawing_file_suffix": "_dwg1.prt",
+    "master_model_refset": "MODEL",
+    "touch_title_block": false,
+    "keep_source_model_readonly": true
+  },
+  "sheet_a3_mm": {
+    "width": 420.0,
+    "height": 297.0,
+    "margin_left": 25.0,
+    "margin_right": 10.0,
+    "margin_top": 10.0,
+    "margin_bottom": 10.0,
+    "title_block_obstacle": {
+      "xmin": 228.0,
+      "ymin": 10.0,
+      "xmax": 410.0,
+      "ymax": 82.0
+    },
+    "general_notes_zone": {
+      "xmin": 28.0,
+      "ymin": 12.0,
+      "xmax": 220.0,
+      "ymax": 52.0
+    }
+  },
+  "scales": {
+    "primary_iso_5455": [
+      "10:1", "5:1", "2:1", "1:1", "1:2", "1:5", "1:10", "1:20", "1:50"
+    ],
+    "intermediate_allowed": [
+      "4:1", "2.5:1", "1.5:1", "1:1.5", "1:2.5", "1:3", "1:4", "1:6", "1:8", "1:15"
+    ],
+    "prefer_primary_when_utilization_close": true,
+    "target_fill_ratio_min": 0.25,
+    "target_fill_ratio_max": 0.68,
+    "view_annotation_margin_mm": 24.0,
+    "inter_view_gap_mm": 18.0
+  },
+  "iso_standards": {
+    "projection_method": "ISO_FIRST_ANGLE",
+    "fundamental_principle": "ISO 8015",
+    "general_tolerance_standard": "ISO 22081:2021",
+    "default_general_profile_mm": 0.2,
+    "default_general_size_tol_mm": 0.15,
+    "default_general_roughness_ra_um": 3.2
+  }
+}

@@ -1,0 +1,6 @@
+interface:
+  display_name: "NX ISO GPS 自动出图"
+  short_description: "以双文档主模型和58图纸A3模板自动出图，识别装配与加工位，严格执行ISO 22081及0M/M标注"
+  default_prompt: "使用 $nx-iso-drafting 读取模型/装配配合关系，以双文档主模型和 58图纸 A3 模板自动生成符合最新 ISO GPS 标准的工程图。"
+policy:
+  allow_implicit_invocation: true

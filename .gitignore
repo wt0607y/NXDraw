@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.pyo
+*.log
+*.prt
+*.pdf
+*.png
+nx_batch_logs/
+scratch/
+.DS_Store
+Thumbs.db

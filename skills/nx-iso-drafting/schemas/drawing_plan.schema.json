@@ -1,0 +1,219 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nx-iso-drafting/schemas/drawing_plan.schema.json",
+  "title": "ISO GPS Engineering Drawing Plan (Master Model A3)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "part_name",
+    "master_model_mode",
+    "template_kind",
+    "sheet_size",
+    "standard",
+    "projection_method",
+    "general_tolerance",
+    "sheet_scale",
+    "views",
+    "datums",
+    "dimensions",
+    "gdt_frames",
+    "surface_finish",
+    "general_notes"
+  ],
+  "properties": {
+    "part_name": { "type": "string", "minLength": 1 },
+    "part_category": {
+      "type": "string",
+      "enum": ["Joint_Housing", "Robot_Link", "Mounting_Plate", "Shaft_Flange", "End_Cap", "Assembly", "Other"]
+    },
+    "master_model_mode": { "type": "boolean", "const": true },
+    "template_kind": { "type": "string", "enum": ["A3_PART_58", "A3_ASM_58"] },
+    "sheet_size": { "type": "string", "enum": ["A3"] },
+    "standard": { "type": "string", "minLength": 1 },
+    "projection_method": { "type": "string", "enum": ["ISO_FIRST_ANGLE"] },
+    "general_tolerance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["standard", "general_profile_mm", "general_size_tol_mm"],
+      "properties": {
+        "standard": { "type": "string", "enum": ["ISO 22081:2021"] },
+        "general_profile_mm": { "type": "number", "exclusiveMinimum": 0.0 },
+        "general_size_tol_mm": { "type": "number", "exclusiveMinimum": 0.0 },
+        "profile_datums": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[A-Z](-[A-Z])?$" }
+        }
+      }
+    },
+    "sheet_scale": {
+      "type": "string",
+      "enum": [
+        "10:1", "5:1", "4:1", "2.5:1", "2:1", "1.5:1", "1:1",
+        "1:1.5", "1:2", "1:2.5", "1:3", "1:4", "1:5", "1:6", "1:8",
+        "1:10", "1:15", "1:20", "1:50"
+      ]
+    },
+    "sheet_layout": {
+      "type": ["object", "null"],
+      "properties": {
+        "computed_by": { "type": "string" },
+        "fill_ratio": { "type": "number" },
+        "view_placements": { "type": "object" }
+      }
+    },
+    "views": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["view_id", "type", "projection_direction", "purpose"],
+        "properties": {
+          "view_id": { "type": "string", "pattern": "^V_[A-Z0-9_]+$" },
+          "type": { "type": "string", "enum": ["Front", "Top", "Side", "Section", "HalfSection", "Detail", "Isometric"] },
+          "projection_direction": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "parent_view_id": { "type": ["string", "null"] },
+          "section_through_feat_id": { "type": ["string", "null"] },
+          "detail_center_feat_id": { "type": ["string", "null"] },
+          "local_scale": {
+            "type": ["string", "null"],
+            "enum": [
+              "10:1", "5:1", "4:1", "2.5:1", "2:1", "1.5:1", "1:1",
+              "1:1.5", "1:2", "1:2.5", "1:3", "1:4", "1:5", null
+            ]
+          },
+          "purpose": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "datums": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["datum_label", "feat_id", "attach_target", "dof_constrained", "view_id", "reason"],
+        "properties": {
+          "datum_label": { "type": "string", "pattern": "^[A-Z]$" },
+          "feat_id": { "type": "string", "minLength": 1 },
+          "attach_target": { "type": "string", "enum": ["DIMENSION_LINE", "SURFACE_OR_EDGE"] },
+          "dof_constrained": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": { "type": "string", "enum": ["Tx", "Ty", "Tz", "Rx", "Ry", "Rz"] }
+          },
+          "view_id": { "type": "string", "pattern": "^V_[A-Z0-9_]+$" },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "dimensions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dim_id", "feat_id", "dim_type", "nominal", "upper_tol", "lower_tol",
+          "iso_fit_code", "modifier", "is_ted", "is_reference", "view_id"
+        ],
+        "properties": {
+          "dim_id": { "type": "string", "pattern": "^D_[0-9]+$" },
+          "feat_id": { "type": "string", "minLength": 1 },
+          "dim_type": {
+            "type": "string",
+            "enum": [
+              "Diameter", "Linear", "PCD", "Angle", "CoordX", "CoordY",
+              "Thread", "Width", "Depth", "Radius", "OverallEnvelope"
+            ]
+          },
+          "nominal": { "type": "number" },
+          "upper_tol": { "type": ["number", "null"] },
+          "lower_tol": { "type": ["number", "null"] },
+          "iso_fit_code": { "type": ["string", "null"] },
+          "modifier": { "type": "string", "enum": ["NONE", "E"] },
+          "is_ted": { "type": "boolean" },
+          "is_reference": { "type": "boolean" },
+          "is_envelope": { "type": "boolean" },
+          "count_prefix": { "type": ["integer", "null"], "minimum": 1 },
+          "view_id": { "type": "string", "pattern": "^V_[A-Z0-9_]+$" },
+          "quadrant_hint": { "type": ["string", "null"], "enum": ["Top", "Bottom", "Left", "Right", "Radial", null] },
+          "note": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "gdt_frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gdt_id", "feat_id", "symbol", "attach_target", "diameter_zone",
+          "tolerance_value", "zone_modifier", "combined_zone",
+          "projected_zone_height_mm", "datums", "view_id"
+        ],
+        "properties": {
+          "gdt_id": { "type": "string", "pattern": "^G_[0-9]+$" },
+          "feat_id": { "type": "string", "minLength": 1 },
+          "symbol": {
+            "type": "string",
+            "enum": [
+              "Position", "Flatness", "Straightness", "Circularity", "Cylindricity",
+              "Perpendicularity", "Parallelism", "Angularity", "Concentricity",
+              "Symmetry", "Runout", "TotalRunout", "ProfileLine", "ProfileSurface"
+            ]
+          },
+          "attach_target": { "type": "string", "enum": ["DIMENSION_LINE", "SURFACE_OR_EDGE"] },
+          "diameter_zone": { "type": "boolean" },
+          "tolerance_value": { "type": "number", "minimum": 0.0 },
+          "zone_modifier": { "type": "string", "enum": ["NONE", "M", "L"] },
+          "combined_zone": { "type": "boolean" },
+          "projected_zone_height_mm": { "type": ["number", "null"], "exclusiveMinimum": 0.0 },
+          "datums": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label", "modifier"],
+              "properties": {
+                "label": { "type": "string", "pattern": "^[A-Z](-[A-Z])?$" },
+                "modifier": { "type": "string", "enum": ["NONE", "M", "L"] }
+              }
+            }
+          },
+          "related_ted_dim_ids": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^D_[0-9]+$" }
+          },
+          "view_id": { "type": "string", "pattern": "^V_[A-Z0-9_]+$" },
+          "mmvs_check": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "surface_finish": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["feat_id", "ra_um"],
+        "properties": {
+          "feat_id": { "type": "string", "minLength": 1 },
+          "ra_um": { "type": "number", "exclusiveMinimum": 0.0 },
+          "process_note": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "general_notes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nx-iso-drafting/schemas/part_context.schema.json",
+  "title": "NX Assembly & Machining Semantic Context",
+  "type": "object",
+  "required": [
+    "part_name",
+    "part_path",
+    "is_assembly_drawing",
+    "bounding_box_mm",
+    "features"
+  ],
+  "properties": {
+    "nx_version": { "type": ["string", "null"] },
+    "assembly_path": { "type": ["string", "null"] },
+    "part_name": { "type": "string", "minLength": 1 },
+    "part_path": { "type": "string", "minLength": 1 },
+    "is_assembly_drawing": { "type": "boolean" },
+    "part_category": {
+      "type": "string",
+      "enum": ["Joint_Housing", "Robot_Link", "Mounting_Plate", "Shaft_Flange", "End_Cap", "Assembly", "Other"]
+    },
+    "material": { "type": ["string", "null"] },
+    "surface_treatment": { "type": ["string", "null"] },
+    "process": { "type": ["string", "null"] },
+    "bounding_box_mm": {
+      "type": "array",
+      "items": { "type": "number", "minimum": 0 },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "expressions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "value": { "type": ["number", "string"] },
+          "unit": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "features": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["feat_id", "type"],
+        "properties": {
+          "feat_id": { "type": "string", "pattern": "^F_[0-9]+$" },
+          "type": {
+            "type": "string",
+            "enum": [
+              "PlanarFace", "CylindricalFace", "HolePattern", "CounterborePattern",
+              "ThreadedHolePattern", "Slot", "Groove", "ConicalFace", "FreeformSurface",
+              "OverallEnvelope"
+            ]
+          },
+          "is_internal": { "type": ["boolean", "null"] },
+          "diameter_mm": { "type": ["number", "null"] },
+          "counterbore_diameter_mm": { "type": ["number", "null"] },
+          "counterbore_depth_mm": { "type": ["number", "null"] },
+          "depth_mm": { "type": ["number", "null"] },
+          "width_mm": { "type": ["number", "null"] },
+          "length_mm": { "type": ["number", "null"] },
+          "area_mm2": { "type": ["number", "null"] },
+          "count": { "type": ["integer", "null"], "minimum": 1 },
+          "pcd_mm": { "type": ["number", "null"] },
+          "fastener_spec": { "type": ["string", "null"] },
+          "fastener_max_d_mm": { "type": ["number", "null"] },
+          "mating_bore_min_d_mm": { "type": ["number", "null"] },
+          "min_edge_distance_mm": { "type": ["number", "null"] },
+          "normal": {
+            "type": ["array", "null"],
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "axis": {
+            "type": ["array", "null"],
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "centroid_mm": {
+            "type": ["array", "null"],
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "feature_name": { "type": ["string", "null"] },
+          "face_color_id": { "type": ["integer", "null"] },
+          "machining_priority": {
+            "type": "string",
+            "enum": ["A_Critical_Fit", "B_Primary_Datum", "C_Clearance_Assembly", "D_General"]
+          },
+          "role": { "type": ["string", "null"] },
+          "mating_constraints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["mating_part", "role"],
+              "properties": {
+                "source": { "type": "string", "enum": ["AssemblyConstraint", "GeometricProximity", "FeatureSemantic"] },
+                "type": { "type": "string" },
+                "mating_part": { "type": "string" },
+                "role": { "type": "string" },
+                "clearance_mm": { "type": ["number", "null"] },
+                "contact_area_mm2": { "type": ["number", "null"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
