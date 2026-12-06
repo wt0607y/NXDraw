@@ -1,0 +1,19 @@
+{
+  "overall_passed": true,
+  "checklist": {
+    "ZERO_COLLISION": "PASS",
+    "SCALE_AND_BALANCE": "PASS",
+    "ARROW_SYNTAX": "PASS",
+    "ZERO_M_AND_CZ": "PASS",
+    "TED_CLOSURE": "PASS",
+    "NO_CLOSED_CHAIN": "PASS",
+    "VIEW_CLEANLINESS": "PASS",
+    "ISO_22081_NOTES": "PASS"
+  },
+  "scale_adjustment": {
+    "need_rescale": false,
+    "suggested_scale": null,
+    "reason": null
+  },
+  "layout_patches": []
+}

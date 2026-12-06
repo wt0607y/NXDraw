@@ -1,0 +1,144 @@
+{
+  "part_name": "Mounting_Plate",
+  "part_path": "Mounting_Plate.prt",
+  "is_assembly_drawing": false,
+  "part_category": "Mounting_Plate",
+  "bounding_box_mm": [
+    140,
+    90,
+    16
+  ],
+  "coordinate_system": "Model millimetres. Lower-left corner of the stock on z=0. Holes are normal to XY.",
+  "features": [
+    {
+      "feat_id": "F_01",
+      "type": "PlanarFace",
+      "normal": [
+        0,
+        0,
+        -1
+      ],
+      "centroid_mm": [
+        70,
+        45,
+        0
+      ],
+      "area_mm2": 12463.15222400963,
+      "feature_name": "底面",
+      "machining_priority": "B_Primary_Datum"
+    },
+    {
+      "feat_id": "F_02",
+      "type": "PlanarFace",
+      "normal": [
+        -1,
+        0,
+        0
+      ],
+      "centroid_mm": [
+        0,
+        45,
+        8
+      ],
+      "area_mm2": 1440,
+      "feature_name": "左端面",
+      "machining_priority": "B_Primary_Datum"
+    },
+    {
+      "feat_id": "F_03",
+      "type": "PlanarFace",
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "centroid_mm": [
+        70,
+        0,
+        8
+      ],
+      "area_mm2": 2240,
+      "feature_name": "前侧面",
+      "machining_priority": "B_Primary_Datum"
+    },
+    {
+      "feat_id": "F_04",
+      "type": "HolePattern",
+      "is_internal": true,
+      "is_through": true,
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "centroid_mm": [
+        70,
+        45,
+        8
+      ],
+      "diameter_mm": 6.6,
+      "depth_mm": 16,
+      "member_centers_mm": [
+        [
+          20,
+          15,
+          8
+        ],
+        [
+          120,
+          15,
+          8
+        ],
+        [
+          20,
+          75,
+          8
+        ],
+        [
+          120,
+          75,
+          8
+        ]
+      ],
+      "count": 4,
+      "role": "Bolt_Clearance",
+      "machining_priority": "C_Clearance_Assembly"
+    },
+    {
+      "feat_id": "F_05",
+      "type": "CylindricalFace",
+      "is_internal": true,
+      "is_through": false,
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "centroid_mm": [
+        70,
+        45,
+        12
+      ],
+      "diameter_mm": 24,
+      "depth_mm": 8,
+      "member_centers_mm": [
+        [
+          70,
+          45,
+          12
+        ]
+      ],
+      "count": 1,
+      "role": "Locating_Bore",
+      "machining_priority": "B_Primary_Datum"
+    },
+    {
+      "feat_id": "F_06",
+      "type": "OverallEnvelope",
+      "length_mm": 140,
+      "width_mm": 90,
+      "depth_mm": 16,
+      "machining_priority": "D_General"
+    }
+  ]
+}

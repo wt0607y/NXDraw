@@ -64,8 +64,9 @@ description: >-
   - 从 `58A3-noviews-template.prt` 新建 `<PartName>_dwg1.prt`；
   - 以 `MODEL` 引用集添加主模型组件（不修改原模型）；
   - 应用自动计算的 A3 比例，生成主视/投影/剖视/局部放大视图并清理隐藏线与相切边；
-  - 将 3D 几何指纹映射到 2D 视图投影边，按四象限避让坐标挂接 Drafting 尺寸、基准符号、GD&T 框格、粗糙度与 ISO 22081 技术要求；
-  - 输出单色黑线矢量 PDF 与 300+ DPI 纯白底 PNG（供审图），并落盘结构化执行报告 `build_report.json`。
+  - 将 3D 特征挂接到带模型父对象的投影边。线性尺寸在轮廓外按跨度共线分层，径向尺寸、基准、框格及粗糙度按同页实际线段避让。尺寸要素的基准按 ISO 5459 对齐到实际箭头；
+  - 端面孔径文字水平排在原生折线的横段上方，位置度框格相邻排在横段下方。放得下文字和箭头的角度尺寸在原生弧中间排字。两箭头尺寸的轴线/中面公差框沿实际箭头共线接出，圆柱度和跳动接同一剖面直径的尺寸界线并错开尺寸箭头至少 4 mm；
+  - 保存图纸、关闭并从磁盘重开，核对主模型、标题栏、原生视图和逐项标注。验收通过后从全部图纸页导出单色矢量 PDF，每页渲染一张 4961 × 3508 px PNG，连同 `build_report.json` 整目录发布。
 - 用 `read_file` 直接查看导出的 PNG，按 [visual_critic_checklist.md](./references/visual_critic_checklist.md) 逐项核查 8 项指标：
   - 若检出排版碰撞或视图比例不当：生成 `layout_patches.json` 回跑微调重绘（最多 2 轮）；
   - 若检出工程标注缺陷：回退 Stage 2 修正并把新错例记录到 [negative_cases.md](./examples/negative_cases.md)。
@@ -76,6 +77,6 @@ description: >-
 1. 独立图纸文件 `<PartName>_dwg1.prt`（确认以 Master Model 引用原模型且原模型修改时间未变）；
 2. 单色矢量 PDF 与高分辨率审图 PNG；
 3. `part_context.json`、`drawing_plan.json`、`validation_report.json`（`error_count == 0`）、`build_report.json`；
-4. 简要中文工程说明（基准理由、`0Ⓜ`/`Ⓜ` 校核摘要、最终 A3 比例、仍需人工复核的特殊特征或 NX API 降级项）。
+4. 简要中文工程说明（基准理由、`0Ⓜ`/`Ⓜ` 校核摘要、最终 A3 比例及视觉审查结果）。关键标注一旦缺失、关联不明、数值或回读不符，必须保留失败诊断并停止发布。
 
 **严禁事项**：不得在未核验 `build_report.json` 和实际导出图纸图像的情况下宣称出图成功；`run_journal.exe` 退出码为 `0` 不等于日志内无报错。

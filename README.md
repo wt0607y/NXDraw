@@ -19,7 +19,7 @@
    - 成组孔系按 **ISO 5458:2018** 自动要求组合公差带 **`CZ`**；短轴（`L/D < 0.3`）严禁单独作为第一基准；轴承室、压装销孔、动密封、齿轮啮合中心距等红线特征**绝对禁用 `0Ⓜ`/`Ⓜ`**。
    - 通用未注公差采用最新 **ISO 22081:2021**（显式给出未注面轮廓度与未注线性尺寸值，拦截不存在的 `ISO 22081-mK` 写法）。
 5. **A3 自动算比例（支持中间比例）+ 原生制图 + 视觉审图闭环**：
-   - [layout_and_scale.py](skills/nx-iso-drafting/scripts/layout_and_scale.py) 按 A3 图幅与 58 标题栏禁区采用 L 型排版自动选出最优比例（支持 ISO 5455 主序列及 `1:1.5 / 1:2.5 / 1:3 / 1:4` 等常用中间比例）。
+   - [layout_and_scale.py](skills/nx-iso-drafting/scripts/layout_and_scale.py) 按第一角视图关系与 A3 净区自动选取可行比例。比例序列、留白和间距读取 [drafting_profile.json](skills/nx-iso-drafting/config/drafting_profile.json)。分张计划按每个视图的 `sheet_id` 独立排布，PNG 每页一张，PDF 保留计划页序。
    - [nx_build_drawing.py](skills/nx-iso-drafting/scripts/nx_build_drawing.py) 直接创建原生 NX 尺寸、自动中心线、基准符号（`A/B/C`）、GD&T 框格（含原生 `∅`/`Ⓜ`/`CZ`/`Ⓟ`）与粗糙度，导出单色黑线矢量 PDF 并经 Windows 原生 PDF 引擎渲染 300 DPI 纯白底 PNG 供 Agent 视觉审图微调。
 
 ---
@@ -53,6 +53,7 @@ NXDraw/
 ├── README.md                                  # 项目总览与安装说明
 ├── AGENTS.md                                  # 面向 AI Agent 的直接上手协议
 ├── install.ps1                                # 一键安装 Skill 脚本
+├── tests/                                     # 离线反例、NX 样件 journal 和双版本实机回归入口
 └── skills/
     └── nx-iso-drafting/
         ├── SKILL.md                           # 主控流程与四阶段强制状态机
@@ -72,9 +73,14 @@ NXDraw/
         │   ├── nx_extract_context.py          # Stage 1 只读三层装配语义提取器
         │   ├── layout_and_scale.py            # Stage 2 A3 自动比例与四象限避让引擎
         │   ├── validate_plan.py               # Stage 3 确定性 ISO GPS 硬校验门禁
-        │   └── nx_build_drawing.py            # Stage 4 双文档原生出图与 PDF 导出引擎
+        │   ├── nx_build_drawing.py            # Stage 4 编排和重开对账
+        │   ├── nx_views.py / nx_geom_map.py   # 原生视图、剖切与源几何识别
+        │   ├── nx_annotations.py / nx_compat.py # 标注与跨版本适配
+        │   └── nx_export.py                   # 多页 PDF 导出
         └── examples/
-            ├── 01_joint_housing/              # 通过全绿门禁的黄金正例
+            ├── 01_joint_housing/              # 回转关节壳体
+            ├── 02_robot_leg_link/             # 长连杆
+            ├── 03_mounting_plate/             # 安装板
             └── negative_cases.md              # 10 条致命错题本
 ```
 
@@ -95,3 +101,11 @@ python skills\nx-iso-drafting\scripts\layout_and_scale.py --self-test
 ```
 
 > 若本机未安装独立 Python，`resolve_nx_env.ps1 -Action Validate / Layout` 会自动调用 NX 内置 `run_journal.exe` 运行上述脚本。
+
+离线完整回归和实机三样件回归可在仓库根目录执行。实机脚本要求使用尚未存在的输出目录，自动创建可重建的 PRT、提取上下文、绑定真实源边，再经 Layout、Validate、Build 交付每张图。
+
+```powershell
+python -m unittest discover -s tests -v
+.\tests\run_drawing_matrix.ps1 -NxVersion 12 -OutputDirectory C:\NXDrawRuns\nx12-first
+.\tests\run_drawing_matrix.ps1 -NxVersion 2606 -OutputDirectory C:\NXDrawRuns\nx2606-first
+```

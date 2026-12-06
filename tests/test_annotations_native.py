@@ -1,0 +1,175 @@
+import os
+import math
+import sys
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "nx-iso-drafting", "scripts"))
+from nx_compat import VerificationError, fit_parts, fit_enum, limits_at_measurement
+from nx_geom_map import matrix_point, choose_one, parallel_pairs
+from nx_annotations import _check_shift, _extension_clearance, _frame_slot, _oriented_box, _records, _target_dimension
+from nx_annotation_text import self_text_hits
+from nx_annotation_layout import (_frame_offsets, _group_trials, _on_requested_side, frame_leader_side,
+                                  frame_station_valid, size_stations, stacked_frame_gap)
+from layout_and_scale import QuadrantLayoutPlanner, Rect2D
+from nx_sheets import pitch_circle_members
+
+
+class AnnotationContracts(unittest.TestCase):
+    def test_frame_attaches_to_an_arrow_or_to_a_separate_extension_station(self):
+        arrows = [(28.,65.), (28.,98.)]
+        lines = [dict(type="Extension",start=(28.,y),end=(56.,y)) for y in (65.,98.)]
+        station = ((34.,65.),"Bottom")
+        self.assertIn(station, size_stations(arrows,lines,True))
+        self.assertEqual(size_stations(arrows,lines,False),[((28.,65.),"Bottom"),((28.,98.),"Top")])
+        self.assertTrue(frame_station_valid(arrows,lines,*station,True))
+        self.assertFalse(frame_station_valid(arrows,lines,*station,False))
+        self.assertFalse(frame_station_valid(arrows,lines,(30.,65.),"Bottom",True))
+        self.assertFalse(frame_station_valid(arrows,lines,(58.,65.),"Bottom",True))
+        self.assertEqual(frame_leader_side(Rect2D(30.5,14.,37.5,59.),(34.,59.),station[0]),"Bottom")
+        self.assertIsNone(frame_leader_side(Rect2D(30.5,14.,37.5,59.),(33.,59.),station[0]))
+        self.assertIsNone(frame_leader_side(Rect2D(30.5,14.,37.5,59.),(33.,59.),(33.,65.)))
+
+    def test_extensions_start_beyond_the_coincident_outline(self):
+        curves = [dict(type="line",start=(10.,14.),end=(10.,27.)),
+                  dict(type="line",start=(25.,14.),end=(26.,27.))]
+        self.assertEqual(_extension_clearance(curves, ((10.,14.),(25.,14.)), 0,"Top"),(14.,1.))
+        self.assertEqual(_extension_clearance(curves, ((10.,14.),(25.,14.)), 0,"Bottom"),(1.,1.))
+
+    def test_shared_pitch_circle_includes_only_native_members_of_its_own_view(self):
+        def arc(tag,x,y):
+            return dict(obj=SimpleNamespace(Tag=tag),type="arc",full=True,center=(x,y),radius=1.,faces=[])
+        groups = {"bolts":[arc(1,10.,18.),arc(2,18.,26.),arc(3,26.,18.),arc(4,18.,10.)],
+                  "pins":[arc(5,18.+8./math.sqrt(2.),18.+8./math.sqrt(2.)),
+                          arc(6,18.-8./math.sqrt(2.),18.-8./math.sqrt(2.))]}
+        pcd = dict(dim_id="pitch",feat_id="bolts",dim_type="PCD",view_id="face")
+        owner = dict(feat_id="pins",view_id="face",related_ted_dim_ids=["pitch"])
+        plan = {"dimensions":[pcd],"gdt_frames":[owner]}
+        geo = {"face":SimpleNamespace(candidates=lambda f,item:groups[f["feat_id"]])}
+        features = {k:dict(feat_id=k,count=len(v)) for k,v in groups.items()}
+        self.assertEqual([c["obj"].Tag for c in pitch_circle_members(geo,plan,features)["pitch"][1]],[1,4,2,3,6,5])
+        owner["view_id"] = "other"
+        self.assertEqual(len(pitch_circle_members(geo,plan,features)["pitch"][1]),4)
+        owner["view_id"] = "face"
+        groups["pins"][0]["center"] = (29.,20.)
+        with self.assertRaisesRegex(VerificationError, "do not share"):
+            pitch_circle_members(geo,plan,features)
+    def test_linear_extension_entering_a_tolerance_and_the_gap_between_text_runs(self):
+        dim = type("HorizontalDimension",(),{"ToleranceType":"one"})()
+        ann = SimpleNamespace(ToleranceType=SimpleNamespace(BilateralOneLine="one",BilateralTwoLines="two"))
+        modules = {"NXOpen":SimpleNamespace(Annotations=ann),"NXOpen.Annotations":ann}
+        components = [{"text":[s],"origin":[x,171.9],"angle":0.,
+                       "box":{"xmin":0.,"xmax":width,"ymin":0.,"ymax":3.5}}
+                      for s,x,width in (("70",72.2735,5.327),("<$t>0.1",79.3505,12.0155))]
+        line = {"type":"Extension","start":[84.,211.9],"end":[84.,158.15]}
+        with patch.dict(sys.modules,modules),patch("nx_annotation_text.native_lines",return_value=[line]), \
+                patch("nx_annotation_text.text_components",return_value=components):
+            hit, = self_text_hits(None,dim)
+            self.assertEqual((hit["text"],hit["length_inside_mm"]),(["<$t>0.1"],3.2))
+            line["start"][0] = line["end"][0] = 78.
+            self.assertEqual(self_text_hits(None,dim),[])
+
+    def test_section_diameter_extension_cannot_cross_its_own_fit(self):
+        dim = type("CylindricalDimension",(),{"ToleranceType":"fit"})()
+        ann = SimpleNamespace(ToleranceType=SimpleNamespace(Basic="basic"))
+        modules = {"NXOpen":SimpleNamespace(Annotations=ann),"NXOpen.Annotations":ann}
+        fit = {"text":["H7"],"origin":[246.205,226.1005],"angle":math.pi/2,
+               "box":{"xmin":0.,"xmax":5.327,"ymin":0.,"ymax":3.5}}
+        extension = {"type":"Extension","start":[268.833,226.917],"end":[236.83,226.917]}
+        with patch.dict(sys.modules,modules), patch("nx_annotation_text.native_lines",return_value=[extension]), \
+                patch("nx_annotation_text.text_components",return_value=[fit]):
+            self.assertEqual(self_text_hits(None,dim)[0]["length_inside_mm"],3.2)
+            fit["origin"][1] = 209.2931
+            self.assertEqual(self_text_hits(None,dim),[])
+
+    def test_patch_rejects_native_text_that_snaps_back_to_old_height(self):
+        shift = dict(requested_mm=[0,-12],baseline_origin_mm=[320,178],
+                     baseline_text_center_mm=[320,178])
+        _check_shift(shift,[320,166],Rect2D(317,163,323,169))
+        with self.assertRaisesRegex(VerificationError,"text_center"):
+            _check_shift(shift,[320,166],Rect2D(317,175,323,181))
+        with self.assertRaisesRegex(VerificationError,"origin"):
+            _check_shift(shift,[320,178],Rect2D(317,163,323,169))
+
+    def test_rotated_native_bounds_follow_the_drawing_axes(self):
+        box = _oriented_box(30,40,20,5,math.pi/2)
+        self.assertAlmostEqual(box.xmin,30)
+        self.assertAlmostEqual(box.xmax,35)
+        self.assertAlmostEqual(box.ymin,40)
+        self.assertAlmostEqual(box.ymax,60)
+
+    def test_frame_remains_next_to_parent_when_one_end_is_blocked(self):
+        parent = Rect2D(50,50,65,55)
+        planner = QuadrantLayoutPlanner(Rect2D(7,7,20,20),Rect2D(0,0,100,100),
+                                        [Rect2D(67,30,98,46)])
+        frame,side = _frame_slot(planner,parent,35,7)
+        self.assertEqual(side,"Bottom")
+        self.assertAlmostEqual(parent.ymin-frame.ymax,3)
+        self.assertGreater(min(parent.xmax,frame.xmax)-max(parent.xmin,frame.xmin),0)
+
+    def test_stacked_frame_requires_clearance_below_the_parent(self):
+        parent = Rect2D(50,50,65,55)
+        above = Rect2D(50,58,85,65)
+        self.assertIsNone(stacked_frame_gap(above,parent))
+        self.assertIsNone(stacked_frame_gap(Rect2D(50,25,85,32),parent))
+        for dx,dy in _frame_offsets(above,parent):
+            moved = Rect2D(above.xmin+dx,above.ymin+dy,above.xmax+dx,above.ymax+dy)
+            self.assertEqual(stacked_frame_gap(moved,parent),3.)
+        planner = QuadrantLayoutPlanner(Rect2D(7,7,20,20),Rect2D(0,0,100,100),
+                                        [Rect2D(0,30,100,47)])
+        self.assertIsNone(_frame_slot(planner,parent,35,7))
+
+    def test_size_and_frame_can_move_together_without_losing_requested_side(self):
+        trials = set(_group_trials())
+        self.assertIn((14.,4.,0.),trials)
+        self.assertIn((14.,4.,1.),trials)
+        self.assertIn((0.,0.,.5),trials)
+        view = Rect2D(40,40,100,100)
+        self.assertTrue(_on_requested_side(Rect2D(80,113,105,118),view,"Top"))
+        self.assertFalse(_on_requested_side(Rect2D(80,83,105,88),view,"Top"))
+
+    def test_fit_names_and_real_nx_enum(self):
+        for code, result in (("H7",("H",7)),("JS7",("JS",7)),("js6",("js",6)),
+                             ("g6",("g",6)),("cd7",("cd",7))):
+            self.assertEqual(fit_parts(code),result)
+        self.assertEqual(fit_enum(SimpleNamespace(LimitsAndFits=5,LimitAndFit=9)),5)
+
+    def test_associative_size_limits_survive_changed_nominal(self):
+        dim = dict(nominal=4.2,lower_tol=0,upper_tol=.4)
+        lo,hi = limits_at_measurement(dim,4.4)
+        self.assertAlmostEqual(lo,-.2)
+        self.assertAlmostEqual(hi,.2)
+        with self.assertRaises(VerificationError):
+            limits_at_measurement(dim,4.9)
+
+    def test_lower_or_upper_only_is_rejected(self):
+        with self.assertRaises(VerificationError):
+            limits_at_measurement(dict(nominal=4.2,lower_tol=None,upper_tol=1),4.2)
+
+    def test_arc_matrix_is_not_an_axis_aligned_bbox_center(self):
+        self.assertEqual(matrix_point((4,2,0),(0,1,0,-1,0,0,0,0,1)),(-2,4,0))
+
+    def test_size_dimension_target_excludes_pcd(self):
+        rn=lambda did,t:dict(dim_id=did,dim_type=t,feat_id="hole",view_id="top")
+        self.assertEqual(_target_dimension(rn("g","unused"),[rn("d","Diameter"),rn("p","PCD")]),"d")
+        with self.assertRaises(VerificationError):
+            _target_dimension(rn("g","unused"),[rn("d","Diameter"),rn("d2","Width")])
+
+    def test_projected_parallel_lines_measure_separation(self):
+        a=dict(type="line",start=(3,1),end=(3,10),center=(3,5),obj=SimpleNamespace(Tag=1))
+        b=dict(type="line",start=(8,2),end=(8,13),center=(8,7),obj=SimpleNamespace(Tag=2))
+        self.assertEqual(parallel_pairs([a,b],10,.5),[(a,b)])
+        self.assertEqual(parallel_pairs([a,b],11,.5),[])
+
+    def test_ambiguous_reference_never_guesses_an_anchor(self):
+        with self.assertRaises(VerificationError):
+            choose_one([1,2],"same size in different positions")
+
+    def test_patches_have_stable_datum_and_surface_targets(self):
+        plan={"datums":[{"datum_label":"A"}],"surface_finish":[{"feat_id":"f"},{"feat_id":"g","sf_id":"SF_01"}]}
+        self.assertEqual([k for _,k,_ in _records(plan)],["DATUM_A","SF_f","SF_01"])
+
+
+if __name__ == "__main__":
+    unittest.main()

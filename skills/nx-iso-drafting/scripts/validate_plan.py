@@ -12,21 +12,23 @@ ISO GPS Drawing Plan Deterministic Gatekeeper (validate_plan.py)
 import argparse
 import json
 import os
+import math
+import hashlib
 import re
 import sys
 from typing import Any, Dict, List, Optional, Set
 
 
-VALID_PRIMARY_SCALES = set([
-    "10:1", "5:1", "2:1", "1:1", "1:2", "1:5", "1:10", "1:20", "1:50"
-])
-VALID_INTERMEDIATE_SCALES = set([
-    "4:1", "2.5:1", "1.5:1", "1:1.5", "1:2.5", "1:3", "1:4", "1:6", "1:8", "1:15"
-])
-VALID_SCALES = VALID_PRIMARY_SCALES.union(VALID_INTERMEDIATE_SCALES)
+SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+from layout_and_scale import load_profile, Rect2D
+from job_files import same_file, write_json
+from drafting_rules import (CYLINDRICAL_SURFACE_CONTROLS, DATUM_ATTACH, datum_attach,
+                            datum_dimension_candidates, datum_geometry, frame_attachment, is_locating)
 
 VALID_VIEW_TYPES = set(["Front", "Top", "Side", "Section", "HalfSection", "Detail", "Isometric"])
-VALID_ATTACH_TARGETS = set(["DIMENSION_LINE", "SURFACE_OR_EDGE"])
+VALID_ATTACH_TARGETS = set(["DIMENSION_LINE", "EXT_LINE_OFFSET", "SURFACE_OR_EDGE"])
 VALID_TEMPLATE_KINDS = set(["A3_PART_58", "A3_ASM_58"])
 VALID_DIM_TYPES = set([
     "Diameter", "Linear", "PCD", "Angle", "CoordX", "CoordY",
@@ -165,16 +167,88 @@ def find_size_dimensions(feat_id: str, dimensions: List[Dict[str, Any]]) -> List
     return matched
 
 
+def schema_errors(value, rule, location):
+    """Validate the JSON Schema keywords used by the two shipped Draft 7 schemas."""
+    kinds = {"object": dict, "array": list, "string": str, "number": (float, int),
+             "integer": int, "boolean": bool, "null": type(None)}
+    types = rule.get("type", [])
+    types = types if isinstance(types, list) else [types]
+    if types and not any(isinstance(value, kinds[t]) and
+                         (t not in ("number", "integer") or type(value) is not bool)
+                         for t in types):
+        yield location, "expected " + " or ".join(types)
+        return
+    if "enum" in rule and value not in rule["enum"]:
+        yield location, "not an allowed enum value"
+    if "const" in rule and value != rule["const"]:
+        yield location, "unexpected constant"
+    if isinstance(value, dict):
+        props = rule.get("properties", {})
+        for key in rule.get("required", []):
+            if key not in value:
+                yield location + "." + key, "required property is missing"
+        for key, child in value.items():
+            if key in props:
+                for issue in schema_errors(child, props[key], location + "." + key):
+                    yield issue
+            elif rule.get("additionalProperties") is False:
+                yield location + "." + key, "unknown property"
+    elif isinstance(value, list):
+        if len(value) < rule.get("minItems", 0) or len(value) > rule.get("maxItems", float("inf")):
+            yield location, "invalid array length"
+        for index, child in enumerate(value):
+            for issue in schema_errors(child, rule.get("items", {}), "{}[{}]".format(location, index)):
+                yield issue
+    elif isinstance(value, str):
+        if len(value) < rule.get("minLength", 0) or ("pattern" in rule and not re.search(rule["pattern"], value)):
+            yield location, "invalid string"
+    elif type(value) in (int, float):
+        if not math.isfinite(value) or value < rule.get("minimum", -float("inf")) or value <= rule.get("exclusiveMinimum", -float("inf")):
+            yield location, "number outside allowable range"
+
+
+def worst_wall_mm(edge_distance, mmc, lmc, position_tolerance):
+    """Worst material remaining from a position-controlled hole to a fixed boundary."""
+    return edge_distance - (lmc + position_tolerance + lmc - mmc) / 2.0
+
+
+def axis_aligned(left, right):
+    a, b = left.get("axis"), right.get("axis")
+    if not a or not b:
+        return False
+    norm_a = math.sqrt(sum(x*x for x in a))
+    norm_b = math.sqrt(sum(x*x for x in b))
+    if min(norm_a, norm_b) < 1e-12:
+        return False
+    unit = [x/norm_a for x in a]
+    if abs(sum(x*y for x,y in zip(unit,b)) / norm_b) < 1.0 - 1e-8:
+        return False
+    left_center, right_center = left.get("centroid_mm"), right.get("centroid_mm")
+    if not left_center or not right_center:
+        return False
+    delta = [x-y for x,y in zip(left_center, right_center)]
+    offset = sum(x*y for x,y in zip(unit,delta))
+    return sum((d - offset*u)**2 for d,u in zip(delta,unit)) <= 1e-6
+
+
 class PlanValidator(object):
-    def __init__(self, plan: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> None:
+    def __init__(self, plan: Dict[str, Any], context: Optional[Dict[str, Any]] = None,
+                 profile: Optional[Dict[str, Any]] = None) -> None:
+        self.profile = profile or load_profile()
+        scales = self.profile["scales"]
+        self.valid_scales = set(scales["primary_iso_5455"] + scales["intermediate_allowed"])
         self.plan = plan
         self.context = context
         self.issues = []  # type: List[Issue]
         self.features_by_id = {}  # type: Dict[str, Dict[str, Any]]
-        if context and isinstance(context.get("features"), list):
+        if isinstance(context, dict) and isinstance(context.get("features"), list):
             for feat in context["features"]:
+                if not isinstance(feat, dict):
+                    continue
                 fid = feat.get("feat_id")
                 if isinstance(fid, str):
+                    if fid in self.features_by_id:
+                        self.add_error("DUPLICATE_FEAT_ID", fid, "Duplicate feature ID.", "Re-extract unique feature IDs.")
                     self.features_by_id[fid] = feat
         self.views_by_id = {}  # type: Dict[str, Dict[str, Any]]
         self.datums_by_label = {}  # type: Dict[str, Dict[str, Any]]
@@ -189,9 +263,21 @@ class PlanValidator(object):
         self.issues.append(Issue("WARNING", code, target_id, message, fix_hint))
 
     def run(self) -> List[Issue]:
+        directory = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "schemas")
+        invalid = False
+        for name, data in (("drawing_plan", self.plan), ("part_context", self.context)):
+            with open(os.path.join(directory, name + ".schema.json"), encoding="utf-8") as fp:
+                schema = json.load(fp)
+            for location, error in schema_errors(data, schema, name):
+                invalid = True
+                self.add_error("SCHEMA_INVALID", location, error, "Correct the field before validating engineering intent.")
+        if invalid:
+            return self.issues
         self._check_top_level_schema()
         self._index_plan_entities()
         self._check_references()
+        self._check_drawing_dependencies()
+        self._check_feature_coverage()
         self._check_datums()
         self._check_dimensions()
         self._check_gdt_frames()
@@ -238,7 +324,7 @@ class PlanValidator(object):
                 "projection_method must be 'ISO_FIRST_ANGLE'.",
                 "Set projection_method to 'ISO_FIRST_ANGLE'."
             )
-        if self.plan.get("sheet_scale") not in VALID_SCALES:
+        if self.plan.get("sheet_scale") not in self.valid_scales:
             self.add_error(
                 "INVALID_SCALE", "ROOT",
                 "sheet_scale '{0}' is not in allowed ISO 5455 / intermediate scale sequence.".format(self.plan.get("sheet_scale")),
@@ -290,7 +376,7 @@ class PlanValidator(object):
                     "Use one of: {0}.".format(", ".join(sorted(VALID_VIEW_TYPES)))
                 )
             local_scale = view.get("local_scale")
-            if local_scale is not None and local_scale not in VALID_SCALES:
+            if local_scale is not None and local_scale not in self.valid_scales:
                 self.add_error("INVALID_LOCAL_SCALE", str(vid), "Invalid local_scale '{0}'.".format(local_scale), "Use a valid scale.")
             if vtype == "Detail" and not local_scale:
                 self.add_warning("DETAIL_MISSING_LOCAL_SCALE", str(vid), "Detail view should declare an explicit local_scale.", "Set local_scale (e.g. '2:1' or '5:1').")
@@ -328,7 +414,7 @@ class PlanValidator(object):
 
     def _check_references(self) -> None:
         if not self.features_by_id:
-            self.add_warning(
+            self.add_error(
                 "NO_CONTEXT_LOADED", "ROOT",
                 "part_context.json not provided; context-based red-line, short-datum & MMVS checks skipped.",
                 "Pass --context part_context.json for full validation."
@@ -354,16 +440,141 @@ class PlanValidator(object):
             tag = "DATUM_{0}".format(datum.get("datum_label"))
             check_feat(datum.get("feat_id"), tag)
             check_view(datum.get("view_id"), tag)
+            if datum.get("opposed_feat_id"):
+                check_feat(datum["opposed_feat_id"], tag)
         for dim in self.plan.get("dimensions", []):
             did = str(dim.get("dim_id"))
             check_feat(dim.get("feat_id"), did)
             check_view(dim.get("view_id"), did)
+            for key in ("reference_feat_id", "origin_feat_id"):
+                if dim.get(key):
+                    check_feat(dim[key], did)
         for gdt in self.plan.get("gdt_frames", []):
             gid = str(gdt.get("gdt_id"))
             check_feat(gdt.get("feat_id"), gid)
             check_view(gdt.get("view_id"), gid)
+        sf_ids = set()
         for sf in self.plan.get("surface_finish", []):
+            if sf.get("sf_id") and sf["sf_id"] in sf_ids:
+                self.add_error("DUPLICATE_SF_ID", sf["sf_id"], "Duplicate surface finish ID.", "Use a unique ID.")
+            sf_ids.add(sf.get("sf_id"))
             check_feat(sf.get("feat_id"), "SURFACE_FINISH")
+            if sf.get("view_id"):
+                check_view(sf["view_id"], sf.get("sf_id", sf["feat_id"]))
+
+    def _check_drawing_dependencies(self):
+        if self.context["part_name"] != self.plan["part_name"]:
+            self.add_error("PART_MISMATCH", "ROOT", "Plan and context name different parts.", "Use the same source revision.")
+        from nx_sheets import page_views
+        try:
+            pages = page_views(self.plan)
+        except ValueError as exc:
+            self.add_error("INVALID_SHEET_ASSIGNMENT", "SHEETS", str(exc), "Correct the sheet and parent references.")
+            pages = []
+        if len(pages) > 1 and any(not item.get("view_id") for item in self.plan["surface_finish"]):
+            self.add_error("MISSING_FINISH_VIEW", "SHEETS", "Multiple sheets require an explicit view for every surface finish.", "Choose the owning view.")
+        parents = {}
+        for vid, view in self.views_by_id.items():
+            parent = view.get("parent_view_id")
+            kind = view["type"]
+            if kind in ("Section", "HalfSection", "Detail") or parent:
+                if parent not in self.views_by_id:
+                    self.add_error("MISSING_PARENT_VIEW", vid, "No valid parent for this view.", "Choose an existing view.")
+                else:
+                    parents[vid] = parent
+            if not any(view["projection_direction"]):
+                self.add_error("ZERO_VIEW_DIRECTION", vid, "Projection vector has zero length.", "Supply a direction.")
+            for view_type, key in (("Section", "section_through_feat_id"), ("HalfSection", "section_through_feat_id"), ("Detail", "detail_center_feat_id")):
+                if kind == view_type and view.get(key) not in self.features_by_id:
+                    self.add_error("MISSING_VIEW_FEATURE", vid, "Missing geometric target: " + key, "Choose an extracted feature.")
+            if kind == "Detail" and (not view.get("detail_radius_mm") or not view.get("local_scale")):
+                self.add_error("INCOMPLETE_DETAIL", vid, "Detail needs a radius in model mm and a local scale.", "Specify the detail extent and scale.")
+        for vid in parents:
+            node, seen = vid, set()
+            while node in parents and node not in seen:
+                seen.add(node)
+                node = parents[node]
+            if node in seen:
+                self.add_error("CYCLIC_VIEW_PARENT", vid, "View ancestry contains a cycle.", "Break the parent cycle.")
+        layout = self.plan.get("sheet_layout")
+        if layout is not None:
+            placements = layout.get("view_placements", {})
+            if set(placements) != set(self.views_by_id):
+                self.add_error("INCOMPLETE_LAYOUT", "SHEET", "Layout view IDs differ from plan.", "Run layout again.")
+            sheet = self.profile["sheet_a3_mm"]
+            occupied = {}
+            obstacles = [Rect2D(**sheet[k]) for k in ("title_block_obstacle", "general_notes_zone")]
+            for vid, entry in placements.items():
+                if len(pages) > 1 and isinstance(entry, dict) and entry.get("sheet_id") != self.views_by_id.get(vid, {}).get("sheet_id"):
+                    self.add_error("WRONG_SHEET_PLACEMENT", vid, "Layout and plan assign different sheets.", "Recompute multi-sheet layout.")
+                center = entry.get("center_mm") if isinstance(entry, dict) else None
+                if not isinstance(center, list) or len(center) != 2 or not all(type(x) in (int, float) and math.isfinite(x) for x in center) or not (sheet["margin_left"] <= center[0] <= sheet["width"] - sheet["margin_right"] and sheet["margin_bottom"] <= center[1] <= sheet["height"] - sheet["margin_top"]):
+                    self.add_error("INVALID_VIEW_PLACEMENT", vid, "View center must lie inside the printable area.", "Run layout again.")
+                    continue
+                rectangles = []
+                for key in ("view_bbox_mm", "outer_zone_mm"):
+                    coords = entry.get(key)
+                    if not isinstance(coords, dict) or any(type(coords.get(v)) not in (int, float) or not math.isfinite(coords[v])
+                            for v in ("xmin","ymin","xmax","ymax")):
+                        break
+                    rect = Rect2D(coords["xmin"], coords["ymin"], coords["xmax"], coords["ymax"])
+                    if rect.width <= 0 or rect.height <= 0:
+                        break
+                    rectangles.append(rect)
+                if len(rectangles) != 2:
+                    self.add_error("INVALID_LAYOUT_BOUNDS", vid, "Missing or inverted view/annotation bounding box.", "Run layout again.")
+                    continue
+                geom, outer = rectangles
+                sid = self.views_by_id.get(vid, {}).get("sheet_id")
+                others = occupied.setdefault(sid, [])
+                if (max(abs(a-b) for a,b in zip(center, geom.center)) > 0.02 or
+                        geom.xmin < outer.xmin or geom.xmax > outer.xmax or geom.ymin < outer.ymin or geom.ymax > outer.ymax or
+                        outer.xmin < sheet["margin_left"] or outer.ymin < sheet["margin_bottom"] or
+                        outer.xmax > sheet["width"] - sheet["margin_right"] or outer.ymax > sheet["height"] - sheet["margin_top"] or
+                        any(outer.intersects(r) for r in obstacles + others)):
+                    self.add_error("LAYOUT_COLLISION", vid, "View placement conflicts with its sheet geometry, borders, or reserved space.", "Recompute the sheet layout.")
+                others.append(outer)
+        for ref in self.plan["general_tolerance"].get("profile_datums", []):
+            if any(label not in self.datums_by_label for label in ref.split("-")):
+                self.add_error("UNKNOWN_PROFILE_DATUM", ref, "Unknown general profile datum.", "Define or correct the datum.")
+
+    def _check_feature_coverage(self):
+        dims = self.plan["dimensions"]
+        for fid, feat in self.features_by_id.items():
+            types = set(d["dim_type"] for d in dims if d["feat_id"] == fid and not d["is_ted"] and not d["is_reference"])
+            if feat["type"] == "OverallEnvelope":
+                sizes = [d["nominal"] for d in dims if d["feat_id"] == fid and
+                         (d["dim_type"] == "OverallEnvelope" or d.get("is_envelope"))]
+                # A body of revolution needs its diameter and height. A rectangular
+                # envelope needs its three lengths, including independently equal axes.
+                expected = [feat.get(key) for key in (("diameter_mm", "depth_mm") if feat.get("diameter_mm") else
+                            ("length_mm", "width_mm", "depth_mm"))]
+                if (not feat.get("diameter_mm") and expected[0] is not None and expected[1] is not None
+                        and abs(expected[0] - expected[1]) <= 1e-3):
+                    # Accept one OD only when the model actually has a Z-axis
+                    # external cylinder spanning this square XY bounding box.
+                    for outer in self.features_by_id.values():
+                        axis = outer.get("axis") or []
+                        if (outer.get("is_internal") is False and outer.get("type") == "CylindricalFace"
+                                and len(axis) == 3 and abs(axis[2]) > .999999
+                                and abs((outer.get("diameter_mm") or 0) - expected[0]) <= 1e-3):
+                            expected = [expected[0], expected[2]]
+                            break
+                for value in (v for v in expected if v is not None):
+                    found = next((i for i, size in enumerate(sizes) if abs(size-value) < 1e-3), None)
+                    if found is None:
+                        self.add_error("MISSING_FEATURE_ENVELOPE", fid, "No overall dimension for {} mm extent.".format(value), "Dimension the envelope or mark a closing overall size as reference.")
+                    else:
+                        sizes.pop(found)
+                if not any(v is not None for v in expected) and not sizes:
+                    self.add_error("MISSING_FEATURE_ENVELOPE", fid, "Envelope has no dimension.", "Dimension the overall envelope.")
+                continue
+            if feat["type"] not in CYLINDRICAL_GEOM_TYPES or feat.get("machining_priority") not in ("A_Critical_Fit", "B_Primary_Datum", "C_Clearance_Assembly"):
+                continue
+            if not types.intersection(("Diameter", "Thread")):
+                self.add_error("MISSING_FUNCTIONAL_DIAMETER", fid, "Functional cylindrical feature is unsized.", "Specify its diameter or thread.")
+            if (feat.get("counterbore_depth_mm") or (feat.get("is_through") is not True and feat.get("depth_mm"))) and "Depth" not in types:
+                self.add_error("MISSING_FUNCTIONAL_DEPTH", fid, "Blind, stepped, or unverified hole lacks depth.", "Dimension its depth or establish that it is through.")
 
     def _is_short_cylindrical_datum(self, feat: Optional[Dict[str, Any]]) -> bool:
         if not feat:
@@ -383,14 +594,14 @@ class PlanValidator(object):
             )
         for label, datum in self.datums_by_label.items():
             did = "DATUM_{0}".format(label)
-            attach = datum.get("attach_target")
+            attach = datum_attach(datum)
             fid = datum.get("feat_id", "")
             feat = self.features_by_id.get(fid)
-            if attach not in VALID_ATTACH_TARGETS:
+            if attach not in DATUM_ATTACH:
                 self.add_error(
                     "INVALID_DATUM_ATTACH_TARGET", did,
                     "Invalid attach_target '{0}'.".format(attach),
-                    "Use 'SURFACE_OR_EDGE' or 'DIMENSION_LINE'."
+                    "Use SURFACE_EDGE, EXT_LINE_OFFSET or DIM_LINE_ALIGNED."
                 )
                 continue
             if feat:
@@ -402,20 +613,29 @@ class PlanValidator(object):
                         "Datum {0} ({1}) has no mating_constraints or primary datum role.".format(label, fid),
                         "ISO 5459 requires datums from functional mating or primary machining features."
                     )
-                gtype = feat.get("type", "")
-                if gtype in NON_FOS_GEOM_TYPES and attach != "SURFACE_OR_EDGE":
+                opposing = self.features_by_id.get(datum.get("opposed_feat_id"))
+                geometry = datum_geometry(feat, opposing)
+                if geometry == "surface" and attach == "DIM_LINE_ALIGNED":
                     self.add_error(
                         "PLANAR_DATUM_WRONG_ATTACH", did,
-                        "Planar Datum {0} must use 'SURFACE_OR_EDGE'.".format(label),
-                        "Set attach_target='SURFACE_OR_EDGE'."
+                        "A single surface cannot establish a median plane or axis at a size arrow.",
+                        "Use SURFACE_EDGE or EXT_LINE_OFFSET."
                     )
-                elif gtype in CYLINDRICAL_GEOM_TYPES and attach != "DIMENSION_LINE":
+                elif geometry in ("axis", "median_plane") and attach != "DIM_LINE_ALIGNED":
                     self.add_error(
                         "AXIS_DATUM_WRONG_ATTACH", did,
-                        "Cylindrical/FOS Datum {0} must use 'DIMENSION_LINE'.".format(label),
-                        "Set attach_target='DIMENSION_LINE'."
+                        "A derived datum must align with its size dimension arrow.",
+                        "Use DIM_LINE_ALIGNED."
                     )
-                if label == "A" and gtype in CYLINDRICAL_GEOM_TYPES and self._is_short_cylindrical_datum(feat):
+                elif geometry is None:
+                    self.add_error("UNPROVEN_DATUM_GEOMETRY", did, "Cannot identify a single surface, cylinder axis or opposed plane pair.",
+                                   "Provide an extracted feature or the two opposed planar faces.")
+                elif attach != "SURFACE_EDGE":
+                    choices = list(datum_dimension_candidates(datum, self.plan["dimensions"], geometry))
+                    if len(choices) != 1:
+                        self.add_error("AMBIGUOUS_DATUM_DIMENSION", did, "Expected one compatible native dimension in the datum view.",
+                                       "Give dimension_id and use a supporting dimension in the same view.")
+                if label == "A" and geometry == "axis" and self._is_short_cylindrical_datum(feat):
                     self.add_error(
                         "SHORT_AXIS_AS_PRIMARY_DATUM", did,
                         "Short cylinder {0} (L/D < {1}) must not be Primary Datum A.".format(fid, MIN_SHORT_DATUM_LD_RATIO),
@@ -453,6 +673,21 @@ class PlanValidator(object):
                     self.add_error("INVERTED_TOLERANCE", did, "upper_tol < lower_tol.", "Ensure upper_tol >= lower_tol.")
 
             feat = self.features_by_id.get(fid)
+            if is_locating(dim, feat or {}, self.features_by_id.get(dim.get("reference_feat_id"))):
+                if not is_ted and (upper is not None or lower is not None or iso_fit):
+                    self.add_error("NON_FOS_LINEAR_TOLERANCE_FORBIDDEN", did,
+                                   "The locating dimension carries a size tolerance or fit.",
+                                   "Use a TED and link a Position or Profile control of the located feature.")
+                elif not is_ted and not is_ref:
+                    self.add_error("LOCATION_REQUIRES_TED", did, "The location would inherit a general size tolerance.",
+                                   "Specify the theoretically exact location and its geometric control.")
+                elif is_ted:
+                    supported = any(g.get("symbol") in ("Position", "ProfileLine", "ProfileSurface")
+                                    and g.get("feat_id") == fid and did in g.get("related_ted_dim_ids", [])
+                                    for g in self.plan["gdt_frames"])
+                    if not supported:
+                        self.add_error("LOCATING_TED_WITHOUT_CONTROL", did, "The located feature lacks an explicit geometric control referring to this TED.",
+                                       "Add the TED ID to the same feature's Position or Profile frame.")
             if feat and dtype in SIZE_DIM_TYPES and not is_ted and not is_ref:
                 roles = get_feature_roles(feat)
                 hits = roles.intersection(ENVELOPE_REQUIRED_ROLES)
@@ -505,6 +740,11 @@ class PlanValidator(object):
             if proj_h is not None and (not isinstance(proj_h, (int, float)) or float(proj_h) <= 0):
                 self.add_error("INVALID_PROJECTED_ZONE", gid, "projected_zone_height_mm must be > 0.", "Set positive height or null.")
 
+            view_type = self.views_by_id.get(gdt.get("view_id"), {}).get("type")
+            attach, parents = frame_attachment(gdt, feat or {}, dimensions, view_type)
+            if (attach != "SURFACE_OR_EDGE" or gdt.get("dimension_id")) and len(parents) != 1:
+                self.add_error("INVALID_GDT_DIMENSION_TARGET", gid, "Expected one compatible size in the same view.",
+                               "Select the matching size with dimension_id. A cylindrical surface extension requires a sectional diameter.")
             self._check_diameter_zone(gid, symbol, diam_zone, gtype, attach)
             self._check_attach_syntax(gid, fid, symbol, attach, zone_mod, gtype)
             self._check_gdt_datum_refs(gid, fid, symbol, zone_mod, datum_refs)
@@ -531,12 +771,17 @@ class PlanValidator(object):
 
     def _check_attach_syntax(self, gid: str, fid: str, symbol: str, attach: str, zone_mod: str, gtype: str) -> None:
         if symbol in SURFACE_ONLY_SYMBOLS:
-            if attach != "SURFACE_OR_EDGE":
-                self.add_error("SURFACE_SYMBOL_WRONG_ATTACH", gid, "'{0}' must use 'SURFACE_OR_EDGE'.".format(symbol), "Set attach_target='SURFACE_OR_EDGE'.")
+            if attach == "DIMENSION_LINE":
+                self.add_error("SURFACE_SYMBOL_WRONG_ATTACH", gid, "'{0}' controls a surface.".format(symbol),
+                               "Use SURFACE_OR_EDGE or the matching cylindrical extension with EXT_LINE_OFFSET.")
             if zone_mod != "NONE":
                 self.add_error("SURFACE_SYMBOL_FORBIDS_M", gid, "'{0}' forbids modifier '{1}'.".format(symbol, zone_mod), "Set zone_modifier='NONE'.")
-        if attach == "SURFACE_OR_EDGE" and zone_mod in ("M", "L"):
-            self.add_error("ATTACH_SURFACE_FORBIDS_M", gid, "'SURFACE_OR_EDGE' cannot carry '{0}'.".format(zone_mod), "Use 'DIMENSION_LINE' for FOS axial control.")
+        if attach == "EXT_LINE_OFFSET" and symbol not in CYLINDRICAL_SURFACE_CONTROLS:
+            self.add_error("INVALID_GDT_EXTENSION_SYMBOL", gid, "This control cannot attach to a cylindrical surface extension.",
+                           "Use the association that represents the controlled element.")
+        if attach in ("SURFACE_OR_EDGE", "EXT_LINE_OFFSET") and zone_mod in ("M", "L"):
+            self.add_error("ATTACH_SURFACE_FORBIDS_M", gid, "'{0}' cannot carry '{1}'.".format(attach, zone_mod),
+                           "Use 'DIMENSION_LINE' for FOS axial control.")
         if zone_mod in ("M", "L"):
             if attach != "DIMENSION_LINE":
                 self.add_error("MODIFIER_REQUIRES_DIMENSION_LINE", gid, "Modifier '{0}' requires 'DIMENSION_LINE'.".format(zone_mod), "Set attach_target='DIMENSION_LINE'.")
@@ -550,6 +795,8 @@ class PlanValidator(object):
                 self.add_error("DATUM_A_MUST_BE_FORM_ONLY", gid, "Primary Datum A only allows form tolerances.", "Use Flatness/Cylindricity with empty datums[].")
             if zone_mod != "NONE":
                 self.add_error("DATUM_A_FORBIDS_M", gid, "Datum A self-control forbids modifier.", "Set zone_modifier='NONE'.")
+        if symbol in ("Perpendicularity", "Parallelism", "Angularity", "Position", "Concentricity", "Symmetry", "Runout", "TotalRunout") and not datum_refs:
+            self.add_error("DATUM_REQUIRED", gid, symbol + " requires a datum in this drafting profile.", "Supply the functional datum system.")
         if symbol in FORM_SYMBOLS and len(datum_refs) > 0:
             self.add_error("FORM_TOLERANCE_WITH_DATUMS", gid, "Form tolerance must not reference datums.", "Clear datums[].")
 
@@ -679,19 +926,74 @@ class PlanValidator(object):
                     self.add_error("MMVS_ASSEMBLY_INTERFERENCE", gid, "MMVS {0:.3f} <= fastener {1:.3f}.".format(mmvs, fastener_d), "Increase hole MMC.")
                 elif clearance < MIN_CLEARANCE_WARN_MM - 1e-9 and roles.intersection(CLEARANCE_HOLE_ROLES):
                     self.add_warning("MMVS_TIGHT_CLEARANCE", gid, "Tight clearance {0:.3f} mm.".format(clearance), "Verify 0.1~0.3 mm margin.")
-            edge_dist = feat.get("min_edge_distance_mm")
-            if isinstance(edge_dist, (int, float)):
-                res_wall = float(edge_dist) - (lmc / 2.0)
-                if res_wall < MIN_WALL_ERROR_MM - 1e-9:
-                    self.add_error("LMC_WALL_THICKNESS_VIOLATION", did, "Residual wall {0:.3f} mm < {1:.2f} mm.".format(res_wall, MIN_WALL_ERROR_MM), "Tighten upper_tol or use non-zero M.")
-                elif res_wall < MIN_WALL_WARN_MM - 1e-9:
-                    self.add_warning("LMC_WALL_THICKNESS_MARGINAL", did, "Residual wall {0:.3f} mm < 2.00 mm.".format(res_wall), "Verify aluminum edge strength.")
+            if gdt.get("symbol") == "Position" and gdt.get("diameter_zone"):
+                self._check_wall(gid, did, feat, gdt, mmc, lmc, tol_val)
         else:
             mmc = nom_f + float(upper)
             mmvs = mmc + float(tol_val)
             mating_min = feat.get("mating_bore_min_d_mm")
             if isinstance(mating_min, (int, float)) and mmvs >= float(mating_min) - 1e-9:
                 self.add_error("MMVS_EXTERNAL_INTERFERENCE", gid, "Shaft MMVS {0:.3f} >= bore min {1:.3f}.".format(mmvs, float(mating_min)), "Lower shaft MMC or tol.")
+
+    def _check_wall(self, gid, did, feat, gdt, mmc, lmc, tol):
+        evidence = feat.get("wall_evidence") or {}
+        edge = feat.get("min_edge_distance_mm")
+        if evidence.get("status") != "measured" or type(edge) not in (int, float) or not math.isfinite(edge):
+            self.add_error("WALL_UNVERIFIED", gid, "Measured distance to a real limiting face is unavailable.", "Measure the feature or record verified design evidence.")
+            return
+        wall = worst_wall_mm(edge, mmc, lmc, tol)
+        limiting = "contour"
+        # Each circle in a pattern may repeat the same neighbor. Only the
+        # minimum center distance for each feature can govern the material.
+        adjacent = {}
+        for neighbor in evidence.get("neighbor_holes", []):
+            key = neighbor.get("feat_id")
+            distance = neighbor.get("axis_distance_mm")
+            if isinstance(distance, (int, float)) and (key not in adjacent or distance < adjacent[key][0]):
+                adjacent[key] = (distance, neighbor.get("nominal_diameter_mm"))
+            elif not isinstance(distance, (int, float)):
+                self.add_error("NEIGHBOR_LIMITS_UNVERIFIED", gid, "Missing measured center distance.", "Re-extract adjacent hole geometry.")
+        general = self.plan["general_tolerance"]
+        ref_labels = [ref["label"] for ref in gdt["datums"]]
+        for other_id, (distance, measured_diameter) in adjacent.items():
+            sizes = find_size_dimensions(other_id, self.plan["dimensions"])
+            all_frames = [f for f in self.plan["gdt_frames"] if f["feat_id"] == other_id]
+            positions = [f for f in all_frames if f["symbol"] == "Position" and f["diameter_zone"]]
+            neighbor_datums = [d["datum_label"] for d in self.datums_by_feat.get(other_id, [])]
+            ref = next((r for r in gdt["datums"] if r["label"] in neighbor_datums), None)
+            other_radius = None
+            if len(sizes) == 1 and sizes[0]["upper_tol"] is not None and sizes[0]["lower_tol"] is not None:
+                size = sizes[0]
+                band = size["upper_tol"] - size["lower_tol"]
+                max_d = size["nominal"] + size["upper_tol"]
+                if len(positions) == 1 and positions[0]["zone_modifier"] in ("M", "NONE"):
+                    frame = positions[0]
+                    bonus = band if frame["zone_modifier"] == "M" else 0.0
+                    other_radius = (max_d + frame["tolerance_value"] + bonus) / 2.0
+                elif ref is not None and ref["modifier"] in ("M", "NONE"):
+                    # The mating datum axis itself locates this pattern.
+                    # Include its size mobility at MMB and its orientation control.
+                    orientation = sum(f["tolerance_value"] for f in all_frames if f["symbol"] in ("Perpendicularity", "Parallelism", "Angularity"))
+                    other_radius = (max_d + (band if ref["modifier"] == "M" else 0.0)) / 2.0 + orientation
+            elif (not all_frames and measured_diameter is not None and
+                  (self.features_by_id.get(other_id) or {}).get("machining_priority") == "D_General" and
+                  general.get("profile_datums") and general["profile_datums"] == ref_labels):
+                # Unsized, individually uncontrolled surfaces are subject to
+                # the general size and profile limits on the same datum system.
+                # Use the full profile tolerance outward (conservative).
+                other_radius = (measured_diameter + general["general_size_tol_mm"]) / 2.0 + general["general_profile_mm"]
+            if other_radius is None:
+                self.add_error("NEIGHBOR_LIMITS_UNVERIFIED", gid, "No common bound for adjacent hole {}.".format(other_id), "Bind the neighbor's size and location or identify a shared controlled datum.")
+                continue
+            pair_wall = worst_wall_mm(distance, mmc, lmc, tol) - other_radius
+            if pair_wall < wall:
+                wall, limiting = pair_wall, other_id
+        if wall < MIN_WALL_ERROR_MM - 1e-9:
+            self.add_error("LMC_WALL_THICKNESS_VIOLATION", did, "Worst wall to {} is {:.3f} mm.".format(limiting, wall), "Revise the design or size/position limits.")
+        elif wall < MIN_WALL_WARN_MM - 1e-9:
+            self.add_warning("LMC_WALL_THICKNESS_MARGINAL", did, "Worst wall to {} is {:.3f} mm.".format(limiting, wall), "Verify the required strength.")
+            if not feat.get("contour_controlled_by_secondary_datum", False) and any(ref.get("modifier") == "M" for ref in gdt["datums"][1:]):
+                self.add_warning("VERIFY_DATUM_SHIFT", gid, "Marginal wall excludes secondary datum mobility.", "Check the limiting contour against datum shift.")
 
     def _check_ted_completeness(
         self, gid: str, fid: str, feat: Optional[Dict[str, Any]],
@@ -706,10 +1008,22 @@ class PlanValidator(object):
                 self.add_error("LINKED_DIM_NOT_TED", gid, "Linked '{0}' has is_ted=false.".format(did), "Set is_ted=true.")
             else:
                 found.append(dim)
+                if dim["dim_type"] == "PCD" and feat:
+                    owner = self.features_by_id.get(dim["feat_id"], {})
+                    expected = feat.get("pcd_mm")
+                    if expected is None or abs(dim["nominal"] - expected) > 1e-3 or (dim["feat_id"] != fid and
+                            (owner.get("pcd_mm") is None or abs(owner["pcd_mm"] - expected) > 1e-3 or not axis_aligned(owner, feat))):
+                        self.add_error("INCOMPATIBLE_PCD_TED", gid, "PCD TED does not locate this pitch circle.", "Use a coincident equal pitch circle or a separate TED.")
         if not found:
             for dim in dimensions:
                 if dim.get("feat_id") == fid and dim.get("is_ted", False) and dim.get("dim_type") in LOCATING_DIM_TYPES:
                     found.append(dim)
+                if dim["dim_type"] == "PCD" and feat:
+                    owner = self.features_by_id.get(dim["feat_id"], {})
+                    expected = feat.get("pcd_mm")
+                    if expected is None or abs(dim["nominal"] - expected) > 1e-3 or (dim["feat_id"] != fid and
+                            (owner.get("pcd_mm") is None or abs(owner["pcd_mm"] - expected) > 1e-3 or not axis_aligned(owner, feat))):
+                        self.add_error("INCOMPATIBLE_PCD_TED", gid, "PCD TED does not locate this pitch circle.", "Use a coincident equal pitch circle or a separate TED.")
         if not found:
             self.add_error("MISSING_TED_DIMENSIONS", gid, "{0} on {1} lacks TED locating dimensions.".format(gdt.get("symbol"), fid), "Add boxed TED dims.")
             return
@@ -757,69 +1071,63 @@ class PlanValidator(object):
 
 
 def run_self_test() -> int:
-    ctx = {
-        "part_name": "Hip_Housing_L",
-        "part_path": "Hip_Housing_L.prt",
-        "is_assembly_drawing": False,
-        "bounding_box_mm": [96.0, 96.0, 38.0],
-        "features": [
-            {"feat_id": "F_01", "type": "PlanarFace", "mating_constraints": [{"mating_part": "Actuator", "role": "Main_Mounting_Face"}]},
-            {"feat_id": "F_02", "type": "CylindricalFace", "is_internal": True, "diameter_mm": 62.0, "depth_mm": 12.0, "mating_constraints": [{"mating_part": "Bearing_6810", "role": "Bearing_Bore"}]},
-            {"feat_id": "F_03", "type": "CylindricalFace", "is_internal": True, "diameter_mm": 70.0, "depth_mm": 4.0, "mating_constraints": [{"mating_part": "Actuator", "role": "Spigot_Clearance"}]},
-            {"feat_id": "F_04", "type": "HolePattern", "is_internal": True, "count": 8, "pcd_mm": 80.0, "fastener_spec": "M4", "min_edge_distance_mm": 5.0, "mating_constraints": [{"mating_part": "Actuator", "role": "Bolt_Clearance"}]}
-        ]
-    }
-    bad = {
-        "part_name": "Hip_Housing_L",
-        "master_model_mode": False,
-        "template_kind": "A3_PART_58",
-        "sheet_size": "A4",
-        "standard": "ISO",
-        "projection_method": "ISO_FIRST_ANGLE",
-        "general_tolerance": "ISO 22081-mK",
-        "sheet_scale": "1:1",
-        "views": [{"view_id": "V_1", "type": "Front", "projection_direction": [0, 0, 1], "purpose": "Main"}],
-        "datums": [
-            {"datum_label": "A", "feat_id": "F_01", "attach_target": "SURFACE_OR_EDGE", "dof_constrained": ["Tz", "Rx", "Ry"], "view_id": "V_1", "reason": "Main"},
-            {"datum_label": "B", "feat_id": "F_03", "attach_target": "DIMENSION_LINE", "dof_constrained": ["Tx", "Ty"], "view_id": "V_1", "reason": "Spigot"}
-        ],
-        "dimensions": [
-            {"dim_id": "D_01", "feat_id": "F_02", "dim_type": "Diameter", "nominal": 62.0, "upper_tol": 0.03, "lower_tol": 0.0, "iso_fit_code": "H7", "modifier": "NONE", "is_ted": False, "is_reference": False, "view_id": "V_1"},
-            {"dim_id": "D_02", "feat_id": "F_04", "dim_type": "Diameter", "nominal": 4.0, "upper_tol": 0.1, "lower_tol": 0.0, "iso_fit_code": None, "modifier": "E", "is_ted": False, "is_reference": False, "view_id": "V_1"}
-        ],
-        "gdt_frames": [
-            {"gdt_id": "G_01", "feat_id": "F_02", "symbol": "Cylindricity", "attach_target": "DIMENSION_LINE", "diameter_zone": True, "tolerance_value": 0.008, "zone_modifier": "M", "combined_zone": False, "projected_zone_height_mm": None, "datums": [], "view_id": "V_1"},
-            {"gdt_id": "G_02", "feat_id": "F_02", "symbol": "Runout", "attach_target": "SURFACE_OR_EDGE", "diameter_zone": False, "tolerance_value": 0.015, "zone_modifier": "NONE", "combined_zone": False, "projected_zone_height_mm": None, "datums": [{"label": "B", "modifier": "NONE"}], "view_id": "V_1"},
-            {"gdt_id": "G_03", "feat_id": "F_04", "symbol": "Position", "attach_target": "SURFACE_OR_EDGE", "diameter_zone": True, "tolerance_value": 0.0, "zone_modifier": "M", "combined_zone": False, "projected_zone_height_mm": None, "datums": [{"label": "A", "modifier": "M"}, {"label": "B", "modifier": "M"}], "related_ted_dim_ids": [], "view_id": "V_1"}
-        ],
-        "surface_finish": [],
-        "general_notes": ["ISO 8015 / ISO 22081-mK"]
-    }
-    bad_errs = [i for i in PlanValidator(bad, ctx).run() if i.severity == "ERROR"]
-    codes = sorted(set([i.code for i in bad_errs]))
-    print("[SELF-TEST] Bad plan intercepted {0} errors: {1}".format(len(bad_errs), ", ".join(codes)))
-    expected_codes = set([
-        "MASTER_MODEL_REQUIRED", "INVALID_SHEET_SIZE", "INVALID_ISO_22081_OBJECT",
-        "REDLINE_MISSING_ENVELOPE_E", "MISSING_OVERALL_ENVELOPE_DIMS",
-        "INVALID_DIAMETER_ZONE", "SHORT_AXIS_SOLE_PRIMARY_REF", "ISO_5458_MISSING_CZ",
-        "BOGUS_ISO_22081_CLASS", "ZERO_M_BANDWIDTH_TOO_NARROW", "ZERO_M_REDUNDANT_ENVELOPE_E"
-    ])
-    missing = expected_codes.difference(set(codes))
-    if missing:
-        print("[SELF-TEST] FAILED - missing expected error codes: {0}".format(", ".join(sorted(missing))))
-        return 1
-    print("[SELF-TEST] PASSED")
-    return 0
-
-
-def validate_files(plan_path: str, context_path: Optional[str], report_path: Optional[str]) -> int:
-    with open(plan_path, "r", encoding="utf-8") as fp:
+    fixture = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples", "01_joint_housing")
+    with open(os.path.join(fixture, "expected_plan.json"), encoding="utf-8") as fp:
         plan = json.load(fp)
-    context = None
-    if context_path:
-        with open(context_path, "r", encoding="utf-8") as fp:
-            context = json.load(fp)
-    issues = PlanValidator(plan, context).run()
+    with open(os.path.join(fixture, "input_context.json"), encoding="utf-8") as fp:
+        ctx = json.load(fp)
+    if any(i.severity == "ERROR" for i in PlanValidator(plan, ctx).run()):
+        print("[SELF-TEST] Golden plan failed.")
+        return 1
+    hole = next(f for f in ctx["features"] if f["feat_id"] == "F_04")
+    hole["min_edge_distance_mm"] = 3.9
+    hole["wall_evidence"]["min_wall_mm"] = 3.9 - hole["diameter_mm"] / 2.0
+    issues = PlanValidator(plan, ctx).run()
+    passed = any(i.code == "LMC_WALL_THICKNESS_VIOLATION" and "1.400 mm" in i.message for i in issues)
+    print("[SELF-TEST] 3.9 mm edge, diameter 4.2..4.6, position 0(M): expected 1.400 mm, intercepted={}".format(passed))
+    return 0 if passed else 1
+
+
+def write_validation_report(path, result, inputs):
+    if not path.lower().endswith(".json"):
+        raise ValueError("Validation report must be a new JSON file.")
+    if any(same_file(path, source) for source in inputs if source):
+        raise ValueError("Validation report aliases a protected input.")
+    write_json(path, result)  # open('x'): preserves existing files even with concurrent jobs.
+
+
+def run_job(path):
+    with open(path, encoding="utf-8") as stream:
+        data = stream.read()
+        job = json.loads(data[1:] if data.startswith("\ufeff") else data)
+    sources = [path] + [p for key, p in job.items() if key != "report_path" and
+                       (key.endswith("_path") or key == "template_file") and isinstance(p, str)]
+    if job.get("self_test"):
+        rc = run_self_test()
+        if job.get("report_path"):
+            write_validation_report(job["report_path"], {"self_test_passed": rc == 0}, sources)
+        return rc
+    return validate_files(job["plan_path"], job.get("context_path"), job.get("report_path"), job.get("profile_path"), sources)
+
+
+def validate_files(plan_path: str, context_path: Optional[str], report_path: Optional[str], profile_path: Optional[str] = None,
+                   extra_inputs=()) -> int:
+    fingerprints = {}
+    payloads = []
+    issues = []
+    for name, path in (("plan", plan_path), ("context", context_path)):
+        try:
+            if not path:
+                raise ValueError("A file path is required.")
+            with open(path, "rb") as fp:
+                raw = fp.read()
+            fingerprints[name + "_sha256"] = hashlib.sha256(raw).hexdigest()
+            data = raw.decode("utf-8")
+            payloads.append(json.loads(data[1:] if data.startswith("\ufeff") else data))
+        except (OSError, ValueError) as exc:
+            issues.append(Issue("ERROR", "INVALID_INPUT", name, str(exc), "Supply valid UTF-8 JSON."))
+    if not issues:
+        issues = PlanValidator(payloads[0], payloads[1], load_profile(profile_path)).run()
     errors = [i for i in issues if i.severity == "ERROR"]
     result = {
         "passed": len(errors) == 0,
@@ -827,9 +1135,9 @@ def validate_files(plan_path: str, context_path: Optional[str], report_path: Opt
         "warning_count": len(issues) - len(errors),
         "issues": [i.to_dict() for i in issues]
     }
+    result.update(fingerprints)
     if report_path:
-        with open(report_path, "w", encoding="utf-8") as fp:
-            json.dump(result, fp, ensure_ascii=False, indent=2)
+        write_validation_report(report_path, result, list(extra_inputs) + [plan_path, context_path, profile_path, os.environ.get("NX_DRAFTING_JOB_JSON")])
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["passed"] else 1
 
@@ -838,39 +1146,28 @@ def main() -> int:
     job_env = os.environ.get("NX_DRAFTING_JOB_JSON")
     # Support invocation inside NX run_journal.exe without CLI args
     if len(sys.argv) <= 1 and job_env and os.path.isfile(job_env):
-        with open(job_env, "r", encoding="utf-8") as fp:
-            job = json.load(fp)
-        if job.get("self_test"):
-            rc = run_self_test()
-            if job.get("report_path"):
-                with open(job["report_path"], "w", encoding="utf-8") as rfp:
-                    json.dump({"self_test_passed": rc == 0}, rfp, ensure_ascii=False, indent=2)
-            return rc
-        return validate_files(job["plan_path"], job.get("context_path"), job.get("report_path"))
+        return run_job(job_env)
 
     parser = argparse.ArgumentParser(description="ISO GPS drawing plan validator (Python 3.6+).")
     parser.add_argument("--plan", help="Path to drawing_plan.json")
     parser.add_argument("--context", help="Path to part_context.json")
+    parser.add_argument("--profile", help="Optional drafting profile JSON")
     parser.add_argument("--report", help="Optional JSON report output path")
     parser.add_argument("--job", help="Optional JSON job file")
     parser.add_argument("--self-test", action="store_true", help="Run built-in self-test")
     args = parser.parse_args()
 
     if args.self_test:
-        return run_self_test()
+        rc = run_self_test()
+        if args.report:
+            write_validation_report(args.report, {"self_test_passed":rc == 0}, [args.plan, args.context, args.profile, args.job, job_env])
+        return rc
     if args.job:
-        with open(args.job, "r", encoding="utf-8") as fp:
-            job = json.load(fp)
-        if job.get("self_test"):
-            return run_self_test()
-        return validate_files(job["plan_path"], job.get("context_path"), job.get("report_path"))
+        return run_job(args.job)
     if not args.plan:
         parser.error("--plan or --job is required unless --self-test is used.")
-    return validate_files(args.plan, args.context, args.report)
+    return validate_files(args.plan, args.context, args.report, args.profile)
 
 
 if __name__ == "__main__":
-    rc = main()
-    # Avoid throwing SystemExit tracebacks inside NX run_journal when rc == 0
-    if rc != 0:
-        sys.exit(rc)
+    sys.exit(main())

@@ -37,7 +37,7 @@
     {
       "datum_label": "A",
       "feat_id": "F_01",
-      "attach_target": "SURFACE_OR_EDGE",
+      "attach_target": "SURFACE_EDGE",
       "dof_constrained": ["Tz", "Rx", "Ry"],
       "view_id": "V_SECTION",
       "reason": "与关节执行器贴合面积最大的主安装法兰面（先定向，防止浅止口摇摆）"
@@ -45,7 +45,8 @@
     {
       "datum_label": "B",
       "feat_id": "F_03",
-      "attach_target": "DIMENSION_LINE",
+      "attach_target": "DIM_LINE_ALIGNED",
+      "dimension_id": "D_03",
       "dof_constrained": ["Tx", "Ty"],
       "view_id": "V_SECTION",
       "reason": "执行器外壳间隙定心止口（深 4mm 属短轴 L/D=0.057，须作次基准配合 A 使用）"
@@ -151,6 +152,7 @@
     },
     {
       "dim_id": "D_07",
+      "origin_feat_id": "F_03",
       "feat_id": "F_04",
       "dim_type": "Angle",
       "nominal": 45.0,
@@ -201,6 +203,7 @@
     },
     {
       "dim_id": "D_10",
+      "origin_feat_id": "F_03",
       "feat_id": "F_05",
       "dim_type": "Angle",
       "nominal": 180.0,
@@ -217,6 +220,8 @@
     },
     {
       "dim_id": "D_11",
+      "origin_feat_id": "F_03",
+      "reference_feat_id": "F_05",
       "feat_id": "F_04",
       "dim_type": "Angle",
       "nominal": 22.5,
@@ -282,7 +287,8 @@
       "gdt_id": "G_02",
       "feat_id": "F_02",
       "symbol": "Cylindricity",
-      "attach_target": "SURFACE_OR_EDGE",
+      "attach_target": "EXT_LINE_OFFSET",
+      "dimension_id": "D_01",
       "diameter_zone": false,
       "tolerance_value": 0.008,
       "zone_modifier": "NONE",
@@ -295,7 +301,8 @@
       "gdt_id": "G_03",
       "feat_id": "F_02",
       "symbol": "Runout",
-      "attach_target": "SURFACE_OR_EDGE",
+      "attach_target": "EXT_LINE_OFFSET",
+      "dimension_id": "D_01",
       "diameter_zone": false,
       "tolerance_value": 0.015,
       "zone_modifier": "NONE",
@@ -312,6 +319,7 @@
       "feat_id": "F_03",
       "symbol": "Perpendicularity",
       "attach_target": "DIMENSION_LINE",
+      "dimension_id": "D_03",
       "diameter_zone": true,
       "tolerance_value": 0.015,
       "zone_modifier": "NONE",
@@ -336,7 +344,7 @@
       ],
       "related_ted_dim_ids": ["D_06", "D_07", "D_11"],
       "view_id": "V_FRONT",
-      "mmvs_check": "M4 螺钉最大外径 4.0mm；MMVS=4.2mm（最小间隙 0.2mm）；LMC=4.6mm 时残余壁厚=5.0-2.3=2.7mm >= 2.0mm；按 ISO 5458 加 CZ 保证 8 孔刚性同步定位"
+      "mmvs_check": "M4 螺钉最大外径 4.0mm；MMVS=4.2mm（最小间隙 0.2mm）；LMC=4.6mm 时残余壁厚=5.0-2.3-0.2=2.5mm >= 2.0mm；按 ISO 5458 加 CZ 保证 8 孔刚性同步定位"
     },
     {
       "gdt_id": "G_06",
@@ -358,10 +366,10 @@
     }
   ],
   "surface_finish": [
-    { "feat_id": "F_01", "ra_um": 1.6, "process_note": "精铣主贴合面" },
-    { "feat_id": "F_02", "ra_um": 0.8, "process_note": "精镗轴承位" },
-    { "feat_id": "F_03", "ra_um": 1.6, "process_note": "精镗定位止口" },
-    { "feat_id": "F_05", "ra_um": 1.6, "process_note": "精铰压装销孔" }
+    { "sf_id": "SF_01", "view_id": "V_SECTION", "feat_id": "F_01", "ra_um": 1.6, "process_note": "精铣主贴合面" },
+    { "sf_id": "SF_02", "view_id": "V_SECTION", "feat_id": "F_02", "ra_um": 0.8, "process_note": "精镗轴承位" },
+    { "sf_id": "SF_03", "view_id": "V_SECTION", "feat_id": "F_03", "ra_um": 1.6, "process_note": "精镗定位止口" },
+    { "sf_id": "SF_04", "view_id": "V_FRONT", "feat_id": "F_05", "ra_um": 1.6, "process_note": "精铰压装销孔" }
   ],
   "general_notes": [
     "1. 图样遵循 ISO 8015 独立原则；通用未注公差按 ISO 22081 执行：未注面轮廓度 ⌓ 0.2 | A | B |，未注线性尺寸公差 ±0.15 mm。",

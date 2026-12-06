@@ -1,0 +1,106 @@
+{
+  "part_name": "Robot_Link",
+  "part_path": "Robot_Link.prt",
+  "is_assembly_drawing": false,
+  "part_category": "Robot_Link",
+  "bounding_box_mm": [
+    360,
+    70,
+    20
+  ],
+  "coordinate_system": "Model millimetres. Lower-left corner of the stock on z=0. Holes are normal to XY.",
+  "features": [
+    {
+      "feat_id": "F_01",
+      "type": "PlanarFace",
+      "normal": [
+        0,
+        0,
+        -1
+      ],
+      "centroid_mm": [
+        180,
+        35,
+        0
+      ],
+      "area_mm2": 24571.68146928204,
+      "feature_name": "底面",
+      "machining_priority": "B_Primary_Datum"
+    },
+    {
+      "feat_id": "F_02",
+      "type": "PlanarFace",
+      "normal": [
+        -1,
+        0,
+        0
+      ],
+      "centroid_mm": [
+        0,
+        35,
+        10
+      ],
+      "area_mm2": 1400,
+      "feature_name": "左端面",
+      "machining_priority": "B_Primary_Datum"
+    },
+    {
+      "feat_id": "F_03",
+      "type": "PlanarFace",
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "centroid_mm": [
+        180,
+        0,
+        10
+      ],
+      "area_mm2": 7200,
+      "feature_name": "前侧面",
+      "machining_priority": "B_Primary_Datum"
+    },
+    {
+      "feat_id": "F_04",
+      "type": "HolePattern",
+      "is_internal": true,
+      "is_through": true,
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "centroid_mm": [
+        180,
+        35,
+        10
+      ],
+      "diameter_mm": 20,
+      "depth_mm": 20,
+      "member_centers_mm": [
+        [
+          30,
+          35,
+          10
+        ],
+        [
+          330,
+          35,
+          10
+        ]
+      ],
+      "count": 2,
+      "role": "Pivot_Bore",
+      "machining_priority": "A_Critical_Fit"
+    },
+    {
+      "feat_id": "F_05",
+      "type": "OverallEnvelope",
+      "length_mm": 360,
+      "width_mm": 70,
+      "depth_mm": 20,
+      "machining_priority": "D_General"
+    }
+  ]
+}

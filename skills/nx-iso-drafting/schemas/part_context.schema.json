@@ -2,6 +2,41 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://nx-iso-drafting/schemas/part_context.schema.json",
   "title": "NX Assembly & Machining Semantic Context",
+  "definitions": {
+    "source_face": {
+      "type": "object",
+      "required": ["part_path", "face_journal_id"],
+      "properties": {
+        "part_path": {"type": "string"},
+        "face_journal_id": {"type": "string"},
+        "face_handle": {"type": "string"},
+        "occurrence_path": {"type": "string"}
+      }
+    },
+    "wall_evidence": {
+      "type": "object",
+      "required": ["status", "method", "neighbor_holes"],
+      "properties": {
+        "status": {"enum": ["measured", "unverified"]},
+        "method": {"enum": ["nx_face_minimum_distance", "member_minimum", "fixture_geometry"]},
+        "min_wall_mm": {"type": "number", "minimum": 0},
+        "nominal_diameter_mm": {"type": "number", "exclusiveMinimum": 0},
+        "limiting_face": {"$ref": "#/definitions/source_face"},
+        "boundary_kind": {"type": "string"},
+        "reason": {"type": "string"},
+        "neighbor_holes": {"type": "array", "items": {
+          "type": "object",
+          "required": ["axis_distance_mm", "nominal_diameter_mm", "source_face"],
+          "properties": {
+            "axis_distance_mm": {"type": "number", "minimum": 0},
+            "nominal_diameter_mm": {"type": "number", "exclusiveMinimum": 0},
+            "feat_id": {"type": ["string", "null"]},
+            "source_face": {"$ref": "#/definitions/source_face"}
+          }
+        }}
+      }
+    }
+  },
   "type": "object",
   "required": [
     "part_name",
@@ -15,6 +50,15 @@
     "assembly_path": { "type": ["string", "null"] },
     "part_name": { "type": "string", "minLength": 1 },
     "part_path": { "type": "string", "minLength": 1 },
+    "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "source_mtime_ns": {"type": "integer"},
+    "source_units": {"enum": ["mm", "inch"]},
+    "geometry_units": {"const": "mm"},
+    "coordinate_space": {"enum": ["prototype", "assembly"]},
+    "component_path": {"type": ["string", "null"]},
+    "model_sources": {"type": "array"},
+    "assembly_evidence_counts": {"type": "object"},
+    "extraction_warnings": {"type": "array", "items": {"type": "string"}},
     "is_assembly_drawing": { "type": "boolean" },
     "part_category": {
       "type": "string",
@@ -70,6 +114,12 @@
           "fastener_max_d_mm": { "type": ["number", "null"] },
           "mating_bore_min_d_mm": { "type": ["number", "null"] },
           "min_edge_distance_mm": { "type": ["number", "null"] },
+          "min_neighbor_hole_center_dist_mm": {"type": ["number", "null"], "minimum": 0},
+          "wall_evidence": {"$ref": "#/definitions/wall_evidence"},
+          "source_faces": {"type": "array", "items": {"$ref": "#/definitions/source_face"}},
+          "pattern_kind": {"enum": ["native", "declared", "pcd", "grid"]},
+          "members": {"type": "array"},
+          "is_through": {"type": ["boolean", "null"]},
           "normal": {
             "type": ["array", "null"],
             "items": { "type": "number" },

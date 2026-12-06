@@ -21,6 +21,12 @@ import sys
 import traceback
 from typing import Any, Dict, List, Optional, Tuple
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from extract_geometry import (axis_distance, cylinder_interval, dot, hole_wall_evidence, mark_wall_unknown,
+                              measure_area_mm2, minus, part_units, rectangular_grid, scaled, source_face,
+                              trimmed_planar_overlap, uf_method)
+import job_files
+
 
 MATING_PART_ROLE_RULES = [
     (["bearing", "6810", "6808", "6708", "6806", "6000", "6200", "71800", "轴承"], "Bearing_Bore"),
@@ -149,21 +155,6 @@ def bbox_intersects(a: List[float], b: List[float], tol: float = 2.0) -> bool:
     )
 
 
-def collect_all_components(root_comp: Any) -> List[Any]:
-    result = []  # type: List[Any]
-    stack = [root_comp]
-    while stack:
-        c = stack.pop()
-        result.append(c)
-        try:
-            children = c.GetChildren()
-            if children:
-                stack.extend(children)
-        except Exception:
-            pass
-    return result
-
-
 def extract_expressions(proto_part: Any) -> List[Dict[str, Any]]:
     exprs = []  # type: List[Dict[str, Any]]
     try:
@@ -192,7 +183,6 @@ def map_faces_to_feature_semantics(proto_part: Any) -> Dict[int, Dict[str, Any]]
     """Map face tags to native NX feature types (SYMBOLIC_THREAD, CSUNK_HOLE, HOLE PACKAGE, etc.)."""
     face_sem = {}  # type: Dict[int, Dict[str, Any]]
     try:
-        prev_hole_faces = []  # type: List[Any]
         for feat in proto_part.Features:
             if getattr(feat, "Suppressed", False):
                 continue
@@ -204,7 +194,7 @@ def map_faces_to_feature_semantics(proto_part: Any) -> Dict[int, Dict[str, Any]]
                 faces = list(feat.GetFaces())
             except Exception:
                 faces = []
-            # In NX, SYMBOLIC_THREAD often returns no faces directly; link to its parent or immediately preceding SIMPLE HOLE!
+            # Symbolic threads may have no faces. Follow explicit parent links.
             if "SYMBOLIC_THREAD" in ft_up and not faces:
                 linked = []  # type: List[Any]
                 try:
@@ -215,16 +205,18 @@ def map_faces_to_feature_semantics(proto_part: Any) -> Dict[int, Dict[str, Any]]
                             pass
                 except Exception:
                     pass
-                faces = linked if linked else list(prev_hole_faces)
-            if "HOLE" in ft_up and faces:
-                prev_hole_faces = list(faces)
-
+                faces = linked
             for face in faces:
                 rec = face_sem.setdefault(face.Tag, {"feature_types": [], "feature_name": label, "hole_kind": None})
                 if ftype and ftype not in rec["feature_types"]:
                     rec["feature_types"].append(ftype)
                 if fname:
                     rec["feature_name"] = fname
+                if "PATTERN" in ft_up:
+                    rec["native_pattern"] = str(feat.JournalIdentifier)
+                thread = re.search(r"(?i)\bM\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\b", fname)
+                if thread:
+                    rec["thread_spec"] = "M{}x{}".format(thread.group(1), thread.group(2))
                 if "SYMBOLIC_THREAD" in ft_up or "THREAD" in ft_up:
                     rec["hole_kind"] = "Threaded_Hole"
                 elif "CSUNK" in ft_up:
@@ -236,20 +228,6 @@ def map_faces_to_feature_semantics(proto_part: Any) -> Dict[int, Dict[str, Any]]
     except Exception:
         pass
     return face_sem
-
-
-def estimate_min_edge_dist(pt: List[float], ax: List[float], part_bbox: List[float]) -> Optional[float]:
-    if len(part_bbox) != 6:
-        return None
-    # Check distances to bounding box walls perpendicular to hole axis
-    dists = []  # type: List[float]
-    if abs(ax[0]) < 0.8:
-        dists.extend([abs(pt[0] - part_bbox[0]), abs(part_bbox[3] - pt[0])])
-    if abs(ax[1]) < 0.8:
-        dists.extend([abs(pt[1] - part_bbox[1]), abs(part_bbox[4] - pt[1])])
-    if abs(ax[2]) < 0.8:
-        dists.extend([abs(pt[2] - part_bbox[2]), abs(part_bbox[5] - pt[2])])
-    return round(min(dists), 2) if dists else None
 
 
 def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[float]) -> List[Dict[str, Any]]:
@@ -264,7 +242,7 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
             f.get("type") == "CylindricalFace"
             and f.get("is_internal") is True
             and isinstance(f.get("diameter_mm"), (int, float))
-            and float(f["diameter_mm"]) <= 24.0
+            and float(f["diameter_mm"]) > 0.0
             and f.get("centroid_mm")
             and f.get("axis")
         ):
@@ -274,9 +252,28 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
 
     groups = {}  # type: Dict[Tuple[Any, ...], List[Dict[str, Any]]]
     for f in candidates:
-        ax = canonical_axis(f["axis"])
         hkind = f.get("_hole_kind") or ""
-        key = (round(float(f["diameter_mm"]), 2), round(ax[0], 2), round(ax[1], 2), round(ax[2], 2), hkind)
+        # Do not equate oppositely drilled blind holes, unknown thread pitches or
+        # holes on unrelated bodies. Preserve identity until the pattern is proved.
+        depth = f.get("depth_mm")
+        spec = f.get("thread_spec")
+        if depth is None or (hkind == "Threaded_Hole" and not spec):
+            others.append(f)
+            continue
+        ax = f["axis"]
+        key = (
+            round(float(f["diameter_mm"]), 4),
+            tuple(round(x, 5) for x in ax),
+            round(depth, 3),
+            hkind,
+            spec,
+            f.get("is_through"),
+            f.get("_body_identity"),
+            f.get("_native_pattern"),
+            f.get("_declared_pattern"),
+            f.get("fastener_spec"),
+            tuple(sorted({m.get("role", "") for m in f.get("mating_constraints", [])})),
+        )
         groups.setdefault(key, []).append(f)
 
     merged = list(others)
@@ -334,6 +331,22 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
         ys = sorted([round(m["centroid_mm"][1], 2) for m in members])
         zs = sorted([round(m["centroid_mm"][2], 2) for m in members])
         span_xyz = [round(xs[-1] - xs[0], 2), round(ys[-1] - ys[0], 2), round(zs[-1] - zs[0], 2)]
+        centers = [m["centroid_mm"] for m in members]
+        heights = [dot(p, ax) for p in centers]
+        planar = max(heights) - min(heights) <= 0.05
+        native = members[0].get("_native_pattern")
+        native = native and all(m.get("_native_pattern") == native for m in members)
+        declared = members[0].get("_declared_pattern")
+        on_circle = on_circle and planar
+        grid = rectangular_grid(centers, ax)
+        if declared and len(members) == 2 and planar:
+            d = members[0].get("_declared_pcd")
+            on_circle = bool(
+                d and all(m.get("_declared_pcd") == d for m in members) and abs(2.0 * avg_r - d) <= 0.05
+            )
+        if not (native or declared or on_circle or grid):
+            merged.extend(members)
+            continue
 
         all_mates = []  # type: List[Dict[str, Any]]
         seen_mk = set()
@@ -344,30 +357,54 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
                     seen_mk.add(mk)
                     all_mates.append(mc)
 
-        edge_dists = [estimate_min_edge_dist(m["centroid_mm"], ax, part_bbox) for m in members]
-        valid_ed = [d for d in edge_dists if d is not None]
-        min_edge = round(min(valid_ed), 2) if valid_ed else None
+        evidence = [m.get("wall_evidence", {}) for m in members]
+        wall = mark_wall_unknown("one or more pattern members have unverified boundaries")
+        min_edge = None
+        if all(e.get("status") == "measured" for e in evidence):
+            wall = dict(min(evidence, key=lambda e: e["min_wall_mm"]))
+            wall["method"] = "member_minimum"
+            wall["neighbor_holes"] = [n for e in evidence for n in e["neighbor_holes"]]
+            min_edge = wall["min_wall_mm"] + members[0]["diameter_mm"] * 0.5
 
         diam = members[0]["diameter_mm"]
         hkind = members[0].get("_hole_kind") or ""
         fname = members[0].get("feature_name") or ""
         mate_names = " ".join([mc.get("mating_part", "") for mc in all_mates])
         is_threaded = (hkind == "Threaded_Hole") or any(mc.get("role") == "Threaded_Hole" for mc in all_mates)
-        f_spec = infer_fastener_from_name_or_diam(fname + " " + mate_names, diam, is_threaded)
+        f_spec = members[0].get("fastener_spec") or infer_fastener_from_name_or_diam(
+            fname + " " + mate_names, diam, is_threaded
+        )
 
         if is_threaded:
             pattern_type = "ThreadedHolePattern"
             if not any(mc.get("role") == "Threaded_Hole" for mc in all_mates):
-                all_mates.append({"source": "FeatureSemantic", "type": "SymbolicThread", "mating_part": fname or "ThreadedFeature", "role": "Threaded_Hole"})
+                all_mates.append(
+                    {
+                        "source": "FeatureSemantic",
+                        "type": "SymbolicThread",
+                        "mating_part": fname or "ThreadedFeature",
+                        "role": "Threaded_Hole",
+                    }
+                )
         elif hkind in ("Countersunk_Hole", "Counterbore"):
             pattern_type = "CounterborePattern"
             if not any(mc.get("role") == "Counterbore" for mc in all_mates):
-                all_mates.append({"source": "FeatureSemantic", "type": hkind, "mating_part": fname or hkind, "role": "Counterbore"})
+                all_mates.append(
+                    {
+                        "source": "FeatureSemantic",
+                        "type": hkind,
+                        "mating_part": fname or hkind,
+                        "role": "Counterbore",
+                    }
+                )
         else:
             pattern_type = "HolePattern"
 
         roles = [mc.get("role", "") for mc in all_mates]
-        hole_centers = [[round(m["centroid_mm"][0], 2), round(m["centroid_mm"][1], 2), round(m["centroid_mm"][2], 2)] for m in members]
+        hole_centers = [
+            [round(m["centroid_mm"][0], 2), round(m["centroid_mm"][1], 2), round(m["centroid_mm"][2], 2)]
+            for m in members
+        ]
 
         pat = {
             "feat_id": members[0]["feat_id"],
@@ -378,14 +415,30 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
             "count": len(members),
             "pcd_mm": round(avg_r * 2.0, 2) if on_circle else None,
             "pattern_span_xyz_mm": span_xyz,
-            "member_centers_mm": hole_centers[:24],
+            "member_centers_mm": hole_centers,
+            "members": [
+                {
+                    "source_faces": m.get("source_faces", []),
+                    "depth_mm": m.get("depth_mm"),
+                    "axis_point_mm": m.get("axis_point_mm"),
+                    "centroid_mm": m["centroid_mm"],
+                    "wall_evidence": m.get("wall_evidence"),
+                }
+                for m in members
+            ],
+            "source_faces": [s for m in members for s in m.get("source_faces", [])],
+            "is_through": members[0].get("is_through"),
+            "thread_spec": members[0].get("thread_spec"),
+            "pattern_kind": "native" if native else ("declared" if declared else ("pcd" if on_circle else "grid")),
+            "pattern_source_id": native or declared or None,
             "fastener_spec": f_spec,
             "min_edge_distance_mm": min_edge,
+            "wall_evidence": wall,
             "axis": ax,
             "centroid_mm": [round(cx, 3), round(cy, 3), round(cz, 3)],
             "feature_name": fname or None,
             "machining_priority": classify_machining_priority(roles, None),
-            "mating_constraints": all_mates
+            "mating_constraints": all_mates,
         }
         merged.append(pat)
 
@@ -393,350 +446,586 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
     for f in merged:
         f.pop("_hole_kind", None)
 
-    merged.sort(key=lambda x: (
-        {"A_Critical_Fit": 0, "B_Primary_Datum": 1, "C_Clearance_Assembly": 2, "D_General": 3}.get(x.get("machining_priority", "D_General"), 3),
-        -(x.get("area_mm2") or 0.0),
-        -(x.get("count") or 0),
-        -(x.get("diameter_mm") or 0.0)
-    ))
+    merged.sort(
+        key=lambda x: (
+            {"A_Critical_Fit": 0, "B_Primary_Datum": 1, "C_Clearance_Assembly": 2, "D_General": 3}.get(
+                x.get("machining_priority", "D_General"), 3
+            ),
+            -(x.get("area_mm2") or 0.0),
+            -(x.get("count") or 0),
+            -(x.get("diameter_mm") or 0.0),
+        )
+    )
     for idx, feat in enumerate(merged):
         feat["feat_id"] = "F_{0:02d}".format(idx + 1)
     return merged
 
 
-def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
-    import NXOpen  # type: ignore
-    import NXOpen.UF  # type: ignore
-    import NXOpen.Assemblies  # type: ignore
+def finalize_features(features, bounds):
+    # Keep general features as well: dropping an otherwise ordinary adjacent
+    # bore removes the diameter/tolerance reference needed for a ligament check.
+    features = list(features)
+    maximum = max([int(f["feat_id"][2:]) for f in features] or [0])
+    features.append(
+        {
+            "feat_id": "F_{:02d}".format(maximum + 1),
+            "type": "OverallEnvelope",
+            "is_internal": False,
+            "length_mm": bounds[0],
+            "width_mm": bounds[1],
+            "depth_mm": bounds[2],
+            "feature_name": "零件外轮廓包络",
+            "machining_priority": "D_General",
+            "mating_constraints": [],
+        }
+    )
+    ids = [f["feat_id"] for f in features]
+    if len(ids) != len(set(ids)):
+        raise ValueError("Duplicate feature identifiers in extraction")
+    by_face = {tuple(sorted(s.items())): f["feat_id"] for f in features for s in f.get("source_faces", [])}
+    for feat in features:
+        for ev in [feat.get("wall_evidence", {})] + [
+            m.get("wall_evidence") or {} for m in feat.get("members", [])
+        ]:
+            for n in ev.get("neighbor_holes", []):
+                n["feat_id"] = by_face.get(tuple(sorted(n["source_face"].items())))
+            if ev is feat.get("wall_evidence"):
+                feat["min_neighbor_hole_center_dist_mm"] = min(
+                    [n["axis_distance_mm"] for n in ev.get("neighbor_holes", [])] or [None]
+                )
+        for key in list(feat):
+            if key.startswith("_"):
+                del feat[key]
+    return features
 
-    session = NXOpen.Session.GetSession()
-    uf = NXOpen.UF.UFSession.GetUFSession()
 
-    try:
-        session.Parts.LoadOptions.UsePartialLoading = False
-        session.Parts.LoadOptions.ComponentsToLoad = NXOpen.LoadOptions.LoadComponents.All
-    except Exception:
-        pass
+def component_instances(root):
+    if root is None:
+        return []
+    found = []
 
-    input_path = job["input_path"]
-    target_comp_name = job.get("target_component_name")
-    is_asm_drawing = bool(job.get("is_assembly_drawing", False))
-    output_json_path = job["output_context_path"]
+    def visit(comp, parent):
+        if getattr(comp, "IsSuppressed", False):
+            return
+        identity = str(comp.JournalIdentifier or comp.Name)
+        path = parent + "/" + identity
+        found.append((comp, path))
+        for child in comp.GetChildren():
+            visit(child, path)
 
-    part, _load_status = session.Parts.OpenBaseDisplay(input_path)
-    try:
-        if _load_status is not None:
-            _load_status.Dispose()
-    except Exception:
-        pass
-    try:
-        part.LoadFully()
-    except Exception:
-        pass
+    visit(root, "")
+    if len({path for comp, path in found}) != len(found):
+        raise ValueError("Assembly contains indistinguishable occurrence paths")
+    return found
 
-    nx_ver = None
-    try:
-        nx_ver = str(session.GetEnvironmentVariableValue("UGII_VERSION"))
-    except Exception:
-        pass
 
-    root_comp = None
-    try:
-        root_comp = part.ComponentAssembly.RootComponent
-    except Exception:
-        root_comp = None
+def select_instance(instances, selector):
+    if not selector:
+        return None, None
+    exact = [(c, p) for c, p in instances if p.casefold() == selector.casefold()]
+    matches = exact or [
+        (c, p)
+        for c, p in instances
+        if selector.casefold() in (str(c.DisplayName).casefold(), str(c.Name).casefold())
+    ]
+    if len(matches) != 1:
+        raise ValueError(
+            "Component {!r}: expected one occurrence. Matching paths: {}".format(selector, [p for _, p in matches])
+        )
+    return matches[0]
 
-    target_comp = None
-    all_comps = []  # type: List[Any]
-    if root_comp is not None:
-        all_comps = collect_all_components(root_comp)
-        if target_comp_name:
-            for c in all_comps:
-                if c.DisplayName.lower() == target_comp_name.lower() or c.Name.lower() == target_comp_name.lower():
-                    target_comp = c
-                    break
-            if target_comp is None:
-                raise ValueError("Component '{0}' not found in assembly '{1}'.".format(target_comp_name, input_path))
 
-    proto_part = target_comp.Prototype if target_comp is not None else part
-    try:
-        proto_part.LoadFully()
-    except Exception:
-        pass
+def body_sources(part, selected_path, instances, aggregate):
+    result = []
 
-    part_name = target_comp.DisplayName if target_comp is not None else os.path.splitext(os.path.basename(input_path))[0]
-    proto_path = getattr(proto_part, "FullPath", input_path)
+    def add(proto, path, component):
+        proto.LoadFully()
+        for body in proto.Bodies:
+            if body.IsSolidBody:
+                obj = component.FindOccurrence(body) if component is not None else body
+                if obj is None:
+                    raise ValueError("Solid body is unavailable in occurrence " + str(path))
+                result.append((obj, body, proto, path, component))
 
-    # Bounding box of solid bodies
-    part_bbox = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]
-    solid_bodies = []
-    for body in proto_part.Bodies:
-        if getattr(body, "IsSolidBody", False):
-            solid_bodies.append(body)
-            try:
-                bb = ask_bbox(uf, body.Tag)
-                part_bbox[0] = min(part_bbox[0], bb[0])
-                part_bbox[1] = min(part_bbox[1], bb[1])
-                part_bbox[2] = min(part_bbox[2], bb[2])
-                part_bbox[3] = max(part_bbox[3], bb[3])
-                part_bbox[4] = max(part_bbox[4], bb[4])
-                part_bbox[5] = max(part_bbox[5], bb[5])
-            except Exception:
-                pass
+    add(part, selected_path, None)
+    if aggregate:
+        for comp, path in instances[1:]:
+            add(comp.Prototype, path, comp)
+    return result
 
-    if part_bbox[3] < part_bbox[0]:
-        bbox_dims = [0.0, 0.0, 0.0]
-        part_bbox = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-    else:
-        bbox_dims = [
-            round(part_bbox[3] - part_bbox[0], 3),
-            round(part_bbox[4] - part_bbox[1], 3),
-            round(part_bbox[5] - part_bbox[2], 3)
-        ]
 
-    face_sem_map = map_faces_to_feature_semantics(proto_part)
-    face_tag_to_entry = {}  # type: Dict[int, Dict[str, Any]]
-    raw_features = []  # type: List[Dict[str, Any]]
-    feat_counter = 1
-
-    # Layer 3: Geometry + Native Feature Semantics (READ-ONLY)
-    for body in solid_bodies:
-        for face in body.GetFaces():
-            try:
-                ftype_uf, _point, dir_vec, fbox, radius, _rad_data, norm_dir = ask_face_data(uf, face.Tag)
-            except Exception:
-                continue
-
-            sem = face_sem_map.get(face.Tag, {})
-            fname = sem.get("feature_name")
-            hkind = sem.get("hole_kind")
-            color_id = getattr(face, "Color", None)
-            cx = round((fbox[0] + fbox[3]) / 2.0, 3)
-            cy = round((fbox[1] + fbox[4]) / 2.0, 3)
-            cz = round((fbox[2] + fbox[5]) / 2.0, 3)
-            ex = abs(fbox[3] - fbox[0])
-            ey = abs(fbox[4] - fbox[1])
-            ez = abs(fbox[5] - fbox[2])
-
-            entry = None  # type: Optional[Dict[str, Any]]
-            if ftype_uf == 22:  # Planar
-                n_unit = vec_unit([dir_vec[0], dir_vec[1], dir_vec[2]])
-                dims_sorted = sorted([ex, ey, ez], reverse=True)
-                approx_area = round(dims_sorted[0] * dims_sorted[1], 2)
-                # Ignore tiny chamfer/fillet end-slivers unless mated
-                entry = {
-                    "feat_id": "F_{0:02d}".format(feat_counter),
-                    "type": "PlanarFace",
-                    "is_internal": None,
-                    "area_mm2": approx_area,
-                    "normal": n_unit,
-                    "centroid_mm": [cx, cy, cz],
-                    "feature_name": fname,
-                    "face_color_id": color_id,
-                    "mating_constraints": []
-                }
-            elif ftype_uf == 16:  # Cylindrical
-                ax_unit = vec_unit([dir_vec[0], dir_vec[1], dir_vec[2]])
-                is_internal = (int(norm_dir) == -1)
-                depth = round(abs(ex * ax_unit[0]) + abs(ey * ax_unit[1]) + abs(ez * ax_unit[2]), 3)
-                diam = round(float(radius) * 2.0, 4)
-                entry = {
-                    "feat_id": "F_{0:02d}".format(feat_counter),
-                    "type": "CylindricalFace",
-                    "is_internal": is_internal,
-                    "diameter_mm": diam,
-                    "depth_mm": depth,
-                    "axis": ax_unit,
-                    "centroid_mm": [cx, cy, cz],
-                    "min_edge_distance_mm": estimate_min_edge_dist([cx, cy, cz], ax_unit, part_bbox) if is_internal else None,
-                    "feature_name": fname,
-                    "face_color_id": color_id,
-                    "_hole_kind": hkind,
-                    "mating_constraints": []
-                }
-                if hkind == "Threaded_Hole":
-                    entry["mating_constraints"].append({
-                        "source": "FeatureSemantic",
-                        "type": "SymbolicThread",
-                        "mating_part": fname or "SYMBOLIC_THREAD",
-                        "role": "Threaded_Hole"
-                    })
-                elif hkind in ("Countersunk_Hole", "Counterbore"):
-                    entry["mating_constraints"].append({
-                        "source": "FeatureSemantic",
-                        "type": hkind,
-                        "mating_part": fname or hkind,
-                        "role": "Counterbore"
-                    })
-
-            if entry is not None:
-                if fname:
-                    fl = fname.lower()
-                    for kws, hinted_role in FEATURE_NAME_HINTS:
-                        if any(k in fl for k in kws):
-                            if not any(m.get("role") == hinted_role for m in entry["mating_constraints"]):
-                                entry["mating_constraints"].append({
-                                    "source": "FeatureSemantic",
-                                    "type": "FeatureNameHint",
-                                    "mating_part": fname,
-                                    "role": hinted_role
-                                })
-                            break
-                face_tag_to_entry[face.Tag] = entry
-                raw_features.append(entry)
-                feat_counter += 1
-
-    # Layer 1: Recursive Assembly Constraints (root + all sub-assemblies)
-    if target_comp is not None:
-        visited_parts = set()
-        for comp in all_comps:
-            c_proto = getattr(comp, "Prototype", None)
-            if c_proto is None or id(c_proto) in visited_parts:
-                continue
-            visited_parts.add(id(c_proto))
-            try:
-                positioner = c_proto.ComponentAssembly.Positioner
-                for constraint in positioner.Constraints:
-                    refs = constraint.GetReferences()
-                    comp_names = [
-                        r.Geometry.OwningComponent.DisplayName
-                        for r in refs
-                        if hasattr(r.Geometry, "OwningComponent") and r.Geometry.OwningComponent
-                    ]
-                    if target_comp.DisplayName not in comp_names:
-                        continue
-                    others = [n for n in comp_names if n != target_comp.DisplayName]
-                    mating_name = others[0] if others else "Assembly_Mate"
-                    for ref in refs:
-                        geom = ref.Geometry
-                        p_geom = getattr(geom, "Prototype", None)
-                        if p_geom is not None and p_geom.Tag in face_tag_to_entry:
-                            fe = face_tag_to_entry[p_geom.Tag]
-                            fe["mating_constraints"].append({
-                                "source": "AssemblyConstraint",
-                                "type": str(constraint.ConstraintType),
-                                "mating_part": mating_name,
-                                "role": infer_role_from_part_name(mating_name, fe["type"], fe.get("is_internal"), fe.get("_hole_kind"))
-                            })
-            except Exception:
-                pass
-
-        # Layer 2: 3D Geometric Contact & Clearance Proximity Detection
+def part_property(part, aliases):
+    for alias in aliases:
         try:
-            t_bb = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]
-            for sb in solid_bodies:
-                occ_b = target_comp.FindOccurrence(sb)
-                if occ_b is not None:
-                    bb = ask_bbox(uf, occ_b.Tag)
-                    for i in range(3):
-                        t_bb[i] = min(t_bb[i], bb[i])
-                        t_bb[i + 3] = max(t_bb[i + 3], bb[i + 3])
+            text = str(part.GetStringUserAttribute(alias, -1)).strip()
+            if text:
+                return text, "attribute:" + alias
+        except Exception:
+            continue
+    for attr in part.GetUserAttributes():
+        if attr is None:
+            continue
+        if str(attr.Title).casefold() in {a.casefold() for a in aliases}:
+            value = str(getattr(attr, "StringValue", "") or "").strip()
+            if value:
+                return value, "attribute:" + str(attr.Title)
+    return None, None
 
-            neighbor_comps = []  # type: List[Tuple[Any, List[Any]]]
-            for comp in all_comps:
-                if comp == target_comp or comp == root_comp:
-                    continue
-                try:
-                    if comp.IsSuppressed:
-                        continue
-                    c_proto = comp.Prototype
-                    if c_proto is None:
-                        continue
-                    try:
-                        c_proto.LoadFully()
-                    except Exception:
-                        pass
-                    occ_bodies = []
-                    for cb in c_proto.Bodies:
-                        if getattr(cb, "IsSolidBody", False):
-                            ob = comp.FindOccurrence(cb)
-                            if ob is not None:
-                                cbb = ask_bbox(uf, ob.Tag)
-                                if bbox_intersects(t_bb, cbb, tol=1.5):
-                                    occ_bodies.append(ob)
-                    if occ_bodies:
-                        neighbor_comps.append((comp, occ_bodies))
-                except Exception:
-                    pass
 
-            for sb in solid_bodies:
-                for face in sb.GetFaces():
-                    if face.Tag not in face_tag_to_entry:
-                        continue
-                    fe = face_tag_to_entry[face.Tag]
-                    # Skip tiny planar slivers to keep proximity scan fast
-                    if fe["type"] == "PlanarFace" and (fe.get("area_mm2") or 0.0) < 25.0:
-                        continue
-                    occ_face = target_comp.FindOccurrence(face)
-                    if occ_face is None:
-                        continue
-                    for n_comp, n_bodies in neighbor_comps:
-                        for nb in n_bodies:
-                            try:
-                                min_dist = ask_min_dist(uf, occ_face.Tag, nb.Tag)
-                            except Exception:
-                                continue
-                            if min_dist <= 0.60:
-                                role = infer_role_from_part_name(
-                                    n_comp.DisplayName, fe["type"], fe.get("is_internal"), fe.get("_hole_kind")
-                                )
-                                existing = [(m.get("mating_part"), m.get("role")) for m in fe["mating_constraints"]]
-                                if (n_comp.DisplayName, role) not in existing:
-                                    fe["mating_constraints"].append({
-                                        "source": "GeometricProximity",
-                                        "type": "Contact" if min_dist <= 0.05 else "ClearanceFit",
-                                        "mating_part": n_comp.DisplayName,
-                                        "role": role,
-                                        "clearance_mm": round(min_dist, 4)
-                                    })
+def material_finish(part):
+    material, material_source = part_property(
+        part, ("NX_DRAW_MATERIAL", "MATERIALS", "MATERIAL", "MATERIAL_NAME", "材料", "材料名称")
+    )
+    if not material:
+        try:
+            names = sorted({str(m.Name) for m in part.MaterialManager.PhysicalMaterials.GetUsedMaterials()})
+            material = ", ".join(names) or None
+            material_source = "physical_material" if material else None
         except Exception:
             pass
-
-    for fe in raw_features:
-        roles = [m.get("role", "") for m in fe.get("mating_constraints", [])]
-        fe["machining_priority"] = classify_machining_priority(roles, fe.get("area_mm2"))
-
-    clustered_features = cluster_hole_patterns(raw_features, part_bbox)
-    important = [
-        f for f in clustered_features
-        if f.get("mating_constraints") or f.get("machining_priority") in ("A_Critical_Fit", "B_Primary_Datum", "C_Clearance_Assembly")
-    ]
-    if not important:
-        important = clustered_features[:25]
-
-    # Always append OverallEnvelope synthetic feature for envelope dimension referencing
-    env_id = "F_{0:02d}".format(len(important) + 1)
-    important.append({
-        "feat_id": env_id,
-        "type": "OverallEnvelope",
-        "is_internal": False,
-        "length_mm": bbox_dims[0],
-        "width_mm": bbox_dims[1],
-        "depth_mm": bbox_dims[2],
-        "feature_name": "零件外轮廓包络",
-        "machining_priority": "D_General",
-        "mating_constraints": []
-    })
-
-    context = {
-        "nx_version": nx_ver,
-        "assembly_path": input_path if root_comp is not None else None,
-        "part_name": part_name,
-        "part_path": proto_path,
-        "is_assembly_drawing": is_asm_drawing,
-        "bounding_box_mm": bbox_dims,
-        "expressions": extract_expressions(proto_part),
-        "features": important
+    finish, finish_source = part_property(part, ("FINISH", "SURFACE_FINISH", "SURFACE_TREATMENT", "表面处理"))
+    return {
+        "material": material,
+        "surface_treatment": finish,
+        "property_sources": {"material": material_source, "surface_treatment": finish_source},
     }
 
-    with open(output_json_path, "w", encoding="utf-8") as fp:
-        json.dump(context, fp, ensure_ascii=False, indent=2)
 
+def face_ref(uf, face, part, path):
+    ref = source_face(face, part.FullPath, path)
     try:
-        part.Close(NXOpen.BasePart.CloseWholeTree.TrueValue, NXOpen.BasePart.CloseModified.CloseModified, None)
+        ref["face_handle"] = str(uf.Tag.AskHandleFromTag(face.Tag))
     except Exception:
         pass
-    return context
+    return ref
+
+
+def design_attributes(face):
+    attrs = {}
+    for a in face.GetUserAttributes():
+        if a is None:
+            continue
+        key = str(a.Title).upper()
+        if key == "NX_DRAW_PCD_MM":
+            attrs[key] = float(a.RealValue)
+        elif key in (
+            "NX_DRAW_ROLE",
+            "NX_DRAW_PRIORITY",
+            "NX_DRAW_PATTERN_ID",
+            "NX_DRAW_FASTENER_SPEC",
+            "NX_DRAW_THREAD_SPEC",
+        ):
+            attrs[key] = str(a.StringValue).strip()
+    return attrs
+
+
+def detect_through(uf, row, faces, body_bbox, scale):
+    feature = row["feature"]
+    axis, point = feature["axis"], feature["axis_point_mm"]
+    interval = feature.get("axis_interval_mm")
+    if not interval:
+        return None
+    end_states = []
+    target_edges = {edge.Tag for edge in row["obj"].GetEdges()}
+    for end in interval:
+        sample = [v + (end - dot(point, axis)) * d for v, d in zip(point, axis)]
+        states = []
+        for face in faces:
+            if face.get("kind") != 22 or abs(dot(face["direction"], axis)) < 0.99999:
+                continue
+            if abs(dot(face["point_mm"], axis) - end) > 0.01:
+                continue
+            if not any(edge.Tag in target_edges for edge in face["obj"].GetEdges()):
+                continue
+            states.append(uf_method(uf, "AskPointContainment")(scaled(sample, 1.0 / scale), face["obj"].Tag))
+        if 1 in states:
+            return False
+        end_states.append(bool(states) and all(s == 2 for s in states))
+    # Confirm the two openings reach both ends of the same body.
+    limits = [
+        sum(min(body_bbox[i] * a, body_bbox[i + 3] * a) for i, a in enumerate(axis)),
+        sum(max(body_bbox[i] * a, body_bbox[i + 3] * a) for i, a in enumerate(axis)),
+    ]
+    if all(end_states) and all(abs(a - b) < 0.01 for a, b in zip(limits, interval)):
+        return True
+    if all(end_states):
+        trace = uf_method(uf, "TraceARay")
+        transform = [float(i % 5 == 0) for i in range(16)]
+        middle = scaled(feature["centroid_mm"], 1.0 / scale)
+        body_tag = row["obj"].GetBody().Tag
+        if uf_method(uf, "AskPointContainment")(middle, body_tag) == 2:
+            if all(trace(1, [body_tag], middle, scaled(axis, sign), transform, 1)[0] == 0 for sign in (-1.0, 1.0)):
+                return True
+    return None
+
+
+def constraint_evidence(instances, target, target_path, by_tag, stats, errors):
+    # Nested positioners describe occurrences in that subassembly's own context.
+    # Only visit ancestors of the selected occurrence; resolve their direct
+    # references against that same prototype's relative occurrence route.
+    for ancestor, path in instances:
+        if not target_path.startswith(path + "/"):
+            continue
+        try:
+            parent_part = ancestor.Prototype
+            local = component_instances(parent_part.ComponentAssembly.RootComponent)
+            suffix = target_path[len(path) :]
+            local_target = next((c for c, p in local if p[len(local[0][1]) :] == suffix), None)
+            if local_target is None:
+                continue
+            constraints = parent_part.ComponentAssembly.Positioner.Constraints
+        except Exception as exc:
+            stats["explicit_failed"] += 1
+            errors.append("positioner {}: {}".format(path, exc))
+            continue
+        for constraint in constraints:
+            try:
+                refs = []
+                for ref in constraint.GetReferences():
+                    geom = ref.GetGeometry()
+                    comp = getattr(geom, "OwningComponent", None)
+                    proto = ref.GetPrototypeGeometry() if hasattr(ref, "GetPrototypeGeometry") else geom.Prototype
+                    refs.append((comp, proto))
+                selected = [g for c, g in refs if c is not None and c.Tag == local_target.Tag]
+                others = [str(c.DisplayName) for c, g in refs if c is not None and c.Tag != local_target.Tag]
+                for proto in selected:
+                    f = by_tag.get(proto.Tag)
+                    if f is None or not others:
+                        continue
+                    for peer in others:
+                        f["mating_constraints"].append(
+                            {
+                                "source": "AssemblyConstraint",
+                                "type": str(constraint.ConstraintType),
+                                "mating_part": peer,
+                                "role": infer_role_from_part_name(
+                                    peer, f["type"], f["is_internal"], f.get("_hole_kind")
+                                ),
+                            }
+                        )
+                    stats["explicit_matched"] += 1
+                stats["explicit_read"] += 1
+            except Exception as exc:
+                stats["explicit_failed"] += 1
+                errors.append("constraint {}: {}".format(path, exc))
+
+
+def inspect_occurrence_mates(uf, target, path, rows, instances, assembly_scale, stats, errors):
+    ask = uf_method(uf, "AskFaceData")
+    targets = []
+    for row in rows:
+        feature = row.get("feature")
+        if feature is None:
+            continue
+        obj = target.FindOccurrence(row["proto_face"])
+        if obj is None:
+            continue
+        data = ask(obj.Tag)
+        targets.append((feature, obj, data))
+    for comp, other_path in instances[1:]:
+        if comp.Tag == target.Tag or other_path.startswith(path + "/"):
+            continue
+        comp.Prototype.LoadFully()
+        for b in comp.Prototype.Bodies:
+            if not b.IsSolidBody:
+                continue
+            ob = comp.FindOccurrence(b)
+            if ob is None:
+                continue
+            bb = ask_bbox(uf, ob.Tag)
+            near = [(f, obj, d) for f, obj, d in targets if bbox_intersects(d[3], bb, 0.6 / assembly_scale)]
+            if not near:
+                continue
+            for proto_face in b.GetFaces():
+                peer = comp.FindOccurrence(proto_face)
+                if peer is None:
+                    continue
+                try:
+                    e = ask(peer.Tag)
+                    for f, obj, d in near:
+                        if d[0] != e[0] or not bbox_intersects(d[3], e[3], 0.6 / assembly_scale):
+                            continue
+                        n1, n2 = vec_unit(d[2]), vec_unit(e[2])
+                        evidence = {}
+                        if d[0] == 22:
+                            # Plane normal from AskFaceData can be surface-sense reversed.
+                            if dot(n1, n2) * d[6] * e[6] > -0.99999:
+                                continue
+                            if abs(dot(minus(d[1], e[1]), n1)) * assembly_scale > 0.05:
+                                continue
+                            area = trimmed_planar_overlap(uf, obj, peer, d[1], e[1], n1, assembly_scale)
+                            if area <= 0:
+                                continue
+                            evidence["overlap_area_lower_bound_mm2"] = area
+                            contact_type = "OpposedTrimmedPlanes"
+                        elif d[0] == 16:
+                            if d[6] * e[6] >= 0 or abs(dot(n1, n2)) < 0.99999:
+                                continue
+                            if axis_distance(d[1], e[1], n1) * assembly_scale > 0.02:
+                                continue
+                            t = cylinder_interval(uf, obj.Tag, n1, d[3], assembly_scale)
+                            s = cylinder_interval(uf, peer.Tag, n1, e[3], assembly_scale)
+                            overlap = min(t[1], s[1]) - max(t[0], s[0])
+                            if overlap <= 0.01:
+                                continue
+                            evidence["axial_overlap_mm"] = overlap
+                            contact_type = "CoaxialCylinders"
+                        else:
+                            continue
+                        gap = ask_min_dist(uf, obj.Tag, peer.Tag) * assembly_scale
+                        if gap > 0.6:
+                            continue
+                        role = infer_role_from_part_name(
+                            comp.DisplayName, f["type"], f.get("is_internal"), f.get("_hole_kind")
+                        )
+                        if any(
+                            m.get("occurrence_path") == other_path and m["role"] == role
+                            for m in f["mating_constraints"]
+                        ):
+                            continue
+                        evidence.update(
+                            {
+                                "source": "GeometricProximity",
+                                "type": contact_type,
+                                "role": role,
+                                "mating_part": comp.DisplayName,
+                                "occurrence_path": other_path,
+                                "clearance_mm": gap,
+                            }
+                        )
+                        f["mating_constraints"].append(evidence)
+                        stats["proximity_inferred"] += 1
+                except Exception as exc:
+                    stats["proximity_failed"] += 1
+                    if len(errors) < 20:
+                        errors.append("occurrence {}: {}".format(other_path, exc))
+
+
+def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
+    import NXOpen
+    import NXOpen.UF
+
+    job_files.validate_extract_paths(job)
+    session = NXOpen.Session.GetSession()
+    uf = NXOpen.UF.UFSession.GetUFSession()
+    session.Parts.LoadOptions.UsePartialLoading = False
+    session.Parts.LoadOptions.ComponentsToLoad = NXOpen.LoadOptions.LoadComponents.All
+    part, status = session.Parts.OpenBaseDisplay(job["input_path"])
+    try:
+        if status and status.NumberUnloadedParts:
+            raise ValueError("Assembly contains unloaded parts: {}".format(status.NumberUnloadedParts))
+    finally:
+        if status:
+            status.Dispose()
+    stats = {
+        "explicit_read": 0,
+        "explicit_matched": 0,
+        "explicit_failed": 0,
+        "proximity_inferred": 0,
+        "proximity_failed": 0,
+    }
+    warnings = []
+    try:
+        instances = component_instances(part.ComponentAssembly.RootComponent)
+        target, target_path = select_instance(
+            instances, job.get("target_component_path") or job.get("target_component_name")
+        )
+        proto = target.Prototype if target is not None else part
+        local_instances = (
+            component_instances(proto.ComponentAssembly.RootComponent) if target is not None else instances
+        )
+        aggregate = bool(job.get("is_assembly_drawing") and local_instances)
+        bodies = body_sources(proto, None if aggregate else target_path, local_instances, aggregate)
+        if not bodies:
+            raise ValueError("No loaded solid bodies for requested target")
+        unit, scale = part_units(proto)
+        assembly_unit, assembly_scale = part_units(part)
+        bounds = [float("inf")] * 3 + [-float("inf")] * 3
+        source_metadata = {}
+        for dependency in [part, proto] + [c.Prototype for c, p in instances]:
+            src_path = dependency.FullPath
+            if src_path not in source_metadata:
+                source_metadata[src_path] = {
+                    "part_path": src_path,
+                    "source_units": part_units(dependency)[0],
+                    "sha256": job_files.sha256(src_path),
+                    "mtime_ns": os.stat(src_path).st_mtime_ns,
+                }
+        data_rows = []
+        by_tag = {}
+        features = []
+        for obj, proto_body, owner, path, occ in bodies:
+            src_path = owner.FullPath
+            factor = scale
+            bb = scaled(ask_bbox(uf, obj.Tag), factor)
+            if any(not math.isfinite(v) for v in bb) or any(bb[i + 3] <= bb[i] for i in range(3)):
+                raise ValueError("Invalid bounding box of solid: {}".format(path or src_path))
+            for i in range(3):
+                bounds[i] = min(bounds[i], bb[i])
+                bounds[i + 3] = max(bounds[i + 3], bb[i + 3])
+            semantics = map_faces_to_feature_semantics(owner)
+            rows = []
+            for pf in proto_body.GetFaces():
+                face = occ.FindOccurrence(pf) if occ is not None else pf
+                ref = face_ref(uf, pf, owner, path)
+                data = ask_face_data(uf, face.Tag)
+                kind, point, direction, fbox, radius, _, sense = data
+                vector = vec_unit(direction)
+                row = {
+                    "obj": face,
+                    "proto_face": pf,
+                    "source": ref,
+                    "kind": kind,
+                    "direction": vector,
+                    "body_bbox_mm": bb,
+                    "bbox_mm": scaled(fbox, factor),
+                    "point_mm": scaled(point, factor),
+                }
+                rows.append(row)
+                if kind not in (16, 22):
+                    continue
+                sem = semantics.get(pf.Tag, {})
+                attrs = design_attributes(pf)
+                f = {
+                    "feat_id": "F_{:02d}".format(len(features) + 1),
+                    "feature_name": sem.get("feature_name"),
+                    "_hole_kind": sem.get("hole_kind"),
+                    "_native_pattern": sem.get("native_pattern"),
+                    "_body_identity": (src_path, path, str(proto_body.JournalIdentifier)),
+                    "thread_spec": attrs.get("NX_DRAW_THREAD_SPEC") or sem.get("thread_spec"),
+                    "mating_constraints": [],
+                    "fastener_spec": attrs.get("NX_DRAW_FASTENER_SPEC"),
+                    "_declared_pattern": attrs.get("NX_DRAW_PATTERN_ID"),
+                    "_declared_pcd": attrs.get("NX_DRAW_PCD_MM"),
+                    "design_attributes": attrs,
+                    "source_faces": [ref],
+                    "coordinate_space": "assembly" if aggregate else "prototype",
+                    "face_color_id": getattr(pf, "Color", None),
+                }
+                center = [(fbox[i] + fbox[i + 3]) * factor / 2.0 for i in range(3)]
+                if kind == 22:
+                    f.update(
+                        type="PlanarFace",
+                        is_internal=None,
+                        normal=scaled(vector, float(sense)),
+                        centroid_mm=center,
+                        plane_point_mm=scaled(point, factor),
+                    )
+                    try:
+                        f["area_mm2"] = measure_area_mm2(owner, pf)
+                        f["area_method"] = "nx_trimmed_face"
+                    except Exception as exc:
+                        f["area_mm2"] = None
+                        warnings.append("Face area unavailable {}: {}".format(ref, exc))
+                else:
+                    start = scaled(point, factor)
+                    try:
+                        ends = cylinder_interval(uf, face.Tag, vector, fbox, factor)
+                    except Exception as exc:
+                        ends = None
+                        warnings.append("Cannot measure hole limits {}: {}".format(ref, exc))
+                    mid = sum(ends) / 2.0 if ends else dot(center, vector)
+                    center = [x + (mid - dot(start, vector)) * a for x, a in zip(start, vector)]
+                    f.update(
+                        type="CylindricalFace",
+                        is_internal=int(sense) == -1,
+                        diameter_mm=float(radius) * 2 * factor,
+                        depth_mm=ends[1] - ends[0] if ends else None,
+                        axis_interval_mm=ends,
+                        axis=vector,
+                        axis_point_mm=start,
+                        centroid_mm=center,
+                    )
+                role = {
+                    "Countersunk_Hole": "Counterbore",
+                    "Counterbore": "Counterbore",
+                    "Threaded_Hole": "Threaded_Hole",
+                }.get(sem.get("hole_kind"))
+                if not role and f["feature_name"]:
+                    role = next(
+                        (
+                            hint
+                            for words, hint in FEATURE_NAME_HINTS
+                            if any(w in str(f["feature_name"]).lower() for w in words)
+                        ),
+                        None,
+                    )
+                if attrs.get("NX_DRAW_ROLE"):
+                    f["mating_constraints"].append(
+                        {
+                            "source": "FeatureSemantic",
+                            "type": "FaceAttribute",
+                            "mating_part": "NX_DRAW_ROLE",
+                            "role": attrs["NX_DRAW_ROLE"],
+                        }
+                    )
+                if role and role != attrs.get("NX_DRAW_ROLE"):
+                    f["mating_constraints"].append(
+                        {
+                            "source": "FeatureSemantic",
+                            "type": sem.get("hole_kind") or "FeatureNameHint",
+                            "mating_part": f["feature_name"] or role,
+                            "role": role,
+                        }
+                    )
+                features.append(f)
+                row["feature"] = f
+                by_tag[pf.Tag] = f
+            for row in rows:
+                f = row.get("feature")
+                if not f or not f.get("is_internal"):
+                    continue
+                try:
+                    f["is_through"] = detect_through(uf, row, rows, bb, factor)
+                except Exception:
+                    f["is_through"] = None
+                ev = hole_wall_evidence(uf, row, rows, factor)
+                f["wall_evidence"] = ev
+                f["min_edge_distance_mm"] = (
+                    ev["min_wall_mm"] + f["diameter_mm"] / 2.0 if ev["status"] == "measured" else None
+                )
+            data_rows.extend(rows)
+        if target is not None and not aggregate:
+            constraint_evidence(instances, target, target_path, by_tag, stats, warnings)
+            inspect_occurrence_mates(
+                uf, target, target_path, data_rows, instances, assembly_scale, stats, warnings
+            )
+        for f in features:
+            f["machining_priority"] = classify_machining_priority(
+                [m["role"] for m in f["mating_constraints"]], f.get("area_mm2")
+            )
+            declared_priority = f["design_attributes"].get("NX_DRAW_PRIORITY")
+            if declared_priority in ("A_Critical_Fit", "B_Primary_Datum", "C_Clearance_Assembly", "D_General"):
+                f["machining_priority"] = declared_priority
+        sizes = [bounds[i + 3] - bounds[i] for i in range(3)]
+        ctx = {
+            "nx_version": str(session.GetEnvironmentVariableValue("UGII_VERSION")),
+            "part_name": target.DisplayName
+            if target is not None
+            else os.path.splitext(os.path.basename(proto.FullPath))[0],
+            "part_path": proto.FullPath,
+            "assembly_path": part.FullPath if instances else None,
+            "is_assembly_drawing": bool(job.get("is_assembly_drawing")),
+            "source_sha256": job_files.sha256(proto.FullPath),
+            "source_mtime_ns": os.stat(proto.FullPath).st_mtime_ns,
+            "source_units": unit,
+            "geometry_units": "mm",
+            "assembly_units": assembly_unit,
+            "component_path": target_path,
+            "coordinate_space": "assembly" if aggregate else "prototype",
+            "model_sources": list(source_metadata.values()),
+            "bounding_box_mm": sizes,
+            "bounding_box_limits_mm": bounds,
+            "expressions": extract_expressions(proto),
+            "features": finalize_features(cluster_hole_patterns(features, bounds), sizes),
+            "assembly_evidence_counts": stats,
+            "extraction_warnings": warnings,
+        }
+        ctx.update(material_finish(proto))
+        job_files.write_json(job["output_context_path"], ctx)
+        return ctx
+    finally:
+        part.Close(NXOpen.BasePart.CloseWholeTree.TrueValue, NXOpen.BasePart.CloseModified.CloseModified, None)
 
 
 def main() -> int:
@@ -746,12 +1035,17 @@ def main() -> int:
     with open(job_path, "r", encoding="utf-8") as fp:
         job = json.load(fp)
 
+    # This validation must precede the exception/report path. Never open an
+    # untrusted report destination after validation itself has failed.
+    job_files.validate_extract_paths(job)
     report = {"stage": "Stage1_Extract", "status": "STARTED", "input_path": job.get("input_path")}
     try:
         ctx = extract_part_context_from_nx(job)
         report["status"] = "OK"
         report["feature_count"] = len(ctx.get("features", []))
         report["bounding_box_mm"] = ctx.get("bounding_box_mm")
+        report["assembly_evidence_counts"] = ctx["assembly_evidence_counts"]
+        report["warnings"] = ctx["extraction_warnings"]
         report["output_context_path"] = job["output_context_path"]
         rc = 0
     except Exception as exc:
@@ -761,13 +1055,10 @@ def main() -> int:
         rc = 1
 
     if job.get("report_path"):
-        with open(job["report_path"], "w", encoding="utf-8") as rfp:
-            json.dump(report, rfp, ensure_ascii=False, indent=2)
+        job_files.write_json(job["report_path"], report)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return rc
 
 
 if __name__ == "__main__":
-    rc = main()
-    if rc != 0:
-        sys.exit(rc)
+    sys.exit(main())

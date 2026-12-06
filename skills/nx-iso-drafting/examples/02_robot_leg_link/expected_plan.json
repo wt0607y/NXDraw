@@ -1,0 +1,224 @@
+{
+  "part_name": "Robot_Link",
+  "part_category": "Robot_Link",
+  "master_model_mode": true,
+  "template_kind": "A3_PART_58",
+  "sheet_size": "A3",
+  "standard": "ISO 8015 / ISO 1101 / ISO 2692 / ISO 5458 / ISO 22081:2021",
+  "projection_method": "ISO_FIRST_ANGLE",
+  "general_tolerance": {
+    "standard": "ISO 22081:2021",
+    "general_profile_mm": 0.2,
+    "general_size_tol_mm": 0.15,
+    "profile_datums": [
+      "A",
+      "B",
+      "C"
+    ]
+  },
+  "sheet_scale": "1:1",
+  "views": [
+    {
+      "view_id": "V_FRONT",
+      "type": "Front",
+      "projection_direction": [
+        0,
+        0,
+        1
+      ],
+      "purpose": "顶面孔系、坐标尺寸、平面外形"
+    },
+    {
+      "view_id": "V_SIDE",
+      "type": "Side",
+      "parent_view_id": "V_FRONT",
+      "projection_direction": [
+        1,
+        0,
+        0
+      ],
+      "purpose": "侧投影视图标注厚度"
+    }
+  ],
+  "datums": [
+    {
+      "datum_label": "A",
+      "feat_id": "F_01",
+      "view_id": "V_SIDE",
+      "attach_target": "SURFACE_EDGE",
+      "dof_constrained": [
+        "Tz",
+        "Rx",
+        "Ry"
+      ],
+      "reason": "功能定位基准 A"
+    },
+    {
+      "datum_label": "B",
+      "feat_id": "F_02",
+      "view_id": "V_FRONT",
+      "attach_target": "SURFACE_EDGE",
+      "dof_constrained": [
+        "Tx",
+        "Rz"
+      ],
+      "reason": "功能定位基准 B"
+    },
+    {
+      "datum_label": "C",
+      "feat_id": "F_03",
+      "view_id": "V_FRONT",
+      "attach_target": "SURFACE_EDGE",
+      "dof_constrained": [
+        "Ty"
+      ],
+      "reason": "功能定位基准 C"
+    }
+  ],
+  "dimensions": [
+    {
+      "dim_id": "D_01",
+      "feat_id": "F_05",
+      "dim_type": "OverallEnvelope",
+      "nominal": 360,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "view_id": "V_FRONT",
+      "is_envelope": true,
+      "quadrant_hint": "Top"
+    },
+    {
+      "dim_id": "D_02",
+      "feat_id": "F_05",
+      "dim_type": "OverallEnvelope",
+      "nominal": 70,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "view_id": "V_FRONT",
+      "is_envelope": true,
+      "quadrant_hint": "Right"
+    },
+    {
+      "dim_id": "D_03",
+      "feat_id": "F_05",
+      "dim_type": "OverallEnvelope",
+      "nominal": 20,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "view_id": "V_SIDE",
+      "is_envelope": true,
+      "quadrant_hint": "Right"
+    },
+    {
+      "dim_id": "D_04",
+      "feat_id": "F_04",
+      "dim_type": "Diameter",
+      "nominal": 20,
+      "upper_tol": 0.021,
+      "lower_tol": 0,
+      "iso_fit_code": "H7",
+      "modifier": "E",
+      "is_ted": false,
+      "is_reference": false,
+      "view_id": "V_FRONT",
+      "count_prefix": 2
+    },
+    {
+      "dim_id": "D_05",
+      "feat_id": "F_04",
+      "dim_type": "CoordX",
+      "nominal": 30,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": true,
+      "is_reference": false,
+      "view_id": "V_FRONT",
+      "reference_feat_id": "F_02"
+    },
+    {
+      "dim_id": "D_06",
+      "feat_id": "F_04",
+      "dim_type": "CoordY",
+      "nominal": 35,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": true,
+      "is_reference": false,
+      "view_id": "V_FRONT",
+      "reference_feat_id": "F_03"
+    },
+    {
+      "dim_id": "D_07",
+      "feat_id": "F_04",
+      "dim_type": "CoordX",
+      "nominal": 300,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": true,
+      "is_reference": false,
+      "view_id": "V_FRONT"
+    }
+  ],
+  "gdt_frames": [
+    {
+      "gdt_id": "G_01",
+      "feat_id": "F_04",
+      "symbol": "Position",
+      "attach_target": "DIMENSION_LINE",
+      "diameter_zone": true,
+      "tolerance_value": 0.05,
+      "zone_modifier": "NONE",
+      "combined_zone": true,
+      "projected_zone_height_mm": null,
+      "datums": [
+        {
+          "label": "A",
+          "modifier": "NONE"
+        },
+        {
+          "label": "B",
+          "modifier": "NONE"
+        },
+        {
+          "label": "C",
+          "modifier": "NONE"
+        }
+      ],
+      "related_ted_dim_ids": [
+        "D_05",
+        "D_06",
+        "D_07"
+      ],
+      "view_id": "V_FRONT"
+    }
+  ],
+  "surface_finish": [
+    {
+      "sf_id": "SF_01",
+      "feat_id": "F_01",
+      "view_id": "V_SIDE",
+      "ra_um": 1.6
+    }
+  ],
+  "general_notes": [
+    "ISO 8015；ISO 22081:2021 未注面轮廓度 ⌓ 0.2 | A | B | C |，未注线性尺寸公差 ±0.15 mm。"
+  ]
+}

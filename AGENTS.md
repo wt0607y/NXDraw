@@ -17,3 +17,4 @@
 - 兼容 **NX 12（内置 Python 3.6）至 NX 2606+**；所有脚本修改必须保持 Python 3.6+ 语法且零第三方依赖，JSON 读写显式 `encoding="utf-8"`。
 - 同一时刻仅执行一个 NX 批处理任务；不得强杀用户正在运行的桌面 NX 进程。
 - 不得以 `run_journal.exe` 退出码为 `0` 作为成功依据，必须核对 `extract_report.json`、`validation_report.json`、`build_report.json` 及实际 PNG 图像。
+- Build 使用本次输入、从磁盘重开的 PRT 以及本次生成的 PDF 验证。旧交付目录保留，每次成功调用从启动器返回的 `release_directory` 取图纸和逐页 PNG。

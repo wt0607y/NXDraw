@@ -5,6 +5,7 @@ __pycache__/
 *.prt
 *.pdf
 *.png
+!skills/**/examples/**/*.png
 nx_batch_logs/
 scratch/
 .DS_Store
