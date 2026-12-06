@@ -174,6 +174,99 @@ class ValidationCases(unittest.TestCase):
         hole["wall_evidence"]["neighbor_holes"] = [{"feat_id": "F_04", "axis_distance_mm": 6.4}]
         self.assertTrue(any(i.code == "LMC_WALL_THICKNESS_VIOLATION" and "1.400 mm" in i.message for i in self.issues()))
 
+    def test_planar_datum_surface_edge_forbids_m(self):
+        self.plan["gdt_frames"][4]["datums"][0]["modifier"] = "M"
+        self.assertIn("PLANAR_DATUM_REF_FORBIDS_M", self.codes())
+
+    def test_cross_standard_contamination_blocked(self):
+        for bad in ("遵循 ASME Y14.5 第一法则", "未注公差按 GB/T 1804-m", "按 ISO 2768-mK", "非对称 Ⓤ 0.2", "基准 RFS Ⓢ", "直径 AVG"):
+            with self.subTest(bad=bad):
+                plan = copy.deepcopy(self.plan)
+                plan["general_notes"].append(bad)
+                codes = {i.code for i in PlanValidator(plan, self.context).run() if i.severity == "ERROR"}
+                self.assertIn("CROSS_STANDARD_CONTAMINATION", codes)
+
+    def test_lmr_lmvs_wall_and_envelope_redundancy(self):
+        dim = next(d for d in self.plan["dimensions"] if d["dim_id"] == "D_05")
+        gdt = next(g for g in self.plan["gdt_frames"] if g["gdt_id"] == "G_05")
+        gdt["zone_modifier"] = "L"
+        gdt["tolerance_value"] = 0.2
+        self.assertEqual(self.codes(), set())
+        dim["modifier"] = "E"
+        self.assertIn("LMR_REDUNDANT_ENVELOPE_E", self.codes())
+        dim["modifier"] = "NONE"
+        self.context["features"][3]["min_edge_distance_mm"] = 3.8
+        self.assertIn("LMR_WALL_THICKNESS_VIOLATION", self.codes())
+
+    def test_reciprocity_modifier_rules(self):
+        gdt = next(g for g in self.plan["gdt_frames"] if g["gdt_id"] == "G_05")
+        gdt["reciprocity_modifier"] = True
+        self.assertIn("RPR_REDUNDANT_WITH_ZERO_TOL", self.codes())
+        gdt["tolerance_value"] = 0.1
+        self.assertEqual(self.codes(), set())
+        gdt["zone_modifier"] = "NONE"
+        self.assertIn("RPR_REQUIRES_M_OR_L", self.codes())
+
+    def test_iso_5458_unreferenced_pattern_cz_and_sz_conflict(self):
+        gdt = next(g for g in self.plan["gdt_frames"] if g["gdt_id"] == "G_05")
+        gdt["datums"] = []
+        gdt["combined_zone"] = True
+        self.assertNotIn("DATUM_REQUIRED", self.codes())
+        gdt["separate_zone"] = True
+        self.assertIn("CZ_AND_SZ_CONFLICT", self.codes())
+
+    def test_uz_all_around_and_free_state_rules(self):
+        gdt = next(g for g in self.plan["gdt_frames"] if g["gdt_id"] == "G_05")
+        gdt["unequal_zone_offset_mm"] = 0.1
+        gdt["all_around"] = True
+        self.assertTrue({"UZ_PROFILE_ONLY", "ALL_AROUND_PROFILE_ONLY"} <= self.codes())
+        gdt.pop("unequal_zone_offset_mm")
+        gdt.pop("all_around")
+        gdt["free_state"] = True
+        self.assertIn("MISSING_ISO_10579_NOTE", {i.code for i in self.issues()})
+        self.plan["general_notes"].append("非刚性零件检验遵循 ISO 10579-NR。")
+        self.assertNotIn("MISSING_ISO_10579_NOTE", {i.code for i in self.issues()})
+
+    def test_form_tolerance_must_be_tighter_than_size(self):
+        cyl = next(g for g in self.plan["gdt_frames"] if g["symbol"] == "Cylindricity")
+        cyl["tolerance_value"] = 0.015
+        self.assertIn("FORM_EXCEEDS_SIZE_TOL", self.codes())
+        cyl["free_state"] = True
+        self.assertNotIn("FORM_EXCEEDS_SIZE_TOL", self.codes())
+
+    def test_secondary_frame_validation(self):
+        gdt = next(g for g in self.plan["gdt_frames"] if g["gdt_id"] == "G_05")
+        gdt["tolerance_value"] = 0.15
+        gdt["secondary_frame"] = {
+            "symbol": "Position", "diameter_zone": True, "tolerance_value": 0.05,
+            "zone_modifier": "M", "combined_zone": True,
+            "datums": [{"label": "A", "modifier": "NONE"}]
+        }
+        self.assertEqual(self.codes(), set())
+        gdt["secondary_frame"]["tolerance_value"] = 0.15
+        self.assertIn("SECONDARY_TOL_NOT_TIGHTER", self.codes())
+
+    def test_closed_linear_dimension_chain_detected(self):
+        base = dict(dim_type="Linear", nominal=10.0, upper_tol=0.1, lower_tol=-0.1,
+                    iso_fit_code=None, modifier="NONE", is_ted=False, is_reference=False,
+                    view_id="V_SECTION", quadrant_hint="Top")
+        self.plan["dimensions"].extend([
+            dict(base, dim_id="D_90", feat_id="F_01", reference_feat_id="F_02"),
+            dict(base, dim_id="D_91", feat_id="F_02", reference_feat_id="F_03"),
+            dict(base, dim_id="D_92", feat_id="F_03", reference_feat_id="F_01"),
+        ])
+        self.assertIn("CLOSED_DIMENSION_CHAIN", self.codes())
+        self.plan["dimensions"][-1]["is_reference"] = True
+        self.assertNotIn("CLOSED_DIMENSION_CHAIN", self.codes())
+
+    def test_iso_14405_size_modifiers_and_non_cylindrical_slot(self):
+        ted = next(d for d in self.plan["dimensions"] if d["is_ted"])
+        ted["size_modifiers"] = ["LP"]
+        self.assertIn("TED_HAS_SIZE_MODIFIER", self.codes())
+        ted.pop("size_modifiers")
+        self.context["features"][3]["type"] = "Slot"
+        self.assertIn("NON_CYLINDRICAL_DIAMETER_ZONE", self.codes())
+
 
 if __name__ == "__main__":
     unittest.main()

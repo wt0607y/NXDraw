@@ -35,7 +35,14 @@ VALID_DIM_TYPES = set([
     "Thread", "Width", "Depth", "Radius", "OverallEnvelope"
 ])
 VALID_DIM_MODIFIERS = set(["NONE", "E"])
+VALID_SIZE_MODIFIERS = set([
+    "LP", "LS", "GG", "GX", "GN", "GC", "CC", "CA", "CV",
+    "SX", "SN", "SA", "SM", "SD", "SR", "SQ",
+    "UF", "CT", "ACS", "SCS", "ALS", "F", "E"
+])
 VALID_ZONE_MODIFIERS = set(["NONE", "M", "L"])
+PROFILE_SYMBOLS = set(["ProfileLine", "ProfileSurface"])
+NON_CYLINDRICAL_FOS_TYPES = set(["Slot", "Groove"])
 VALID_GDT_SYMBOLS = set([
     "Position", "Flatness", "Straightness", "Circularity", "Cylindricity",
     "Perpendicularity", "Parallelism", "Angularity", "Concentricity",
@@ -90,6 +97,10 @@ MAX_RECOMMENDED_GDT_FRAMES = 8
 
 METRIC_THREAD_RE = re.compile(r"\bM(\d+(?:\.\d+)?)\b", re.IGNORECASE)
 BOGUS_ISO_22081_CLASS_RE = re.compile(r"ISO\s*22081\s*[-_]\s*[fmcHvKL]+", re.IGNORECASE)
+CROSS_STANDARD_CONTAMINATION_RE = re.compile(
+    r"(?:ASME\s*Y14\.5|ANSI\s*Y14\.5|Rule\s*#?1|第一法则|GB/T\s*1804|GB/T\s*1184|ISO\s*2768|SEP\s*REQT|SIM\s*REQT|\bRFS\b|\bAVG\b|Ⓢ|Ⓤ)",
+    re.IGNORECASE
+)
 
 
 class Issue(object):
@@ -649,6 +660,7 @@ class PlanValidator(object):
             fid = str(dim.get("feat_id"))
             dtype = dim.get("dim_type")
             modifier = dim.get("modifier")
+            size_mods = list(dim.get("size_modifiers") or [])
             is_ted = bool(dim.get("is_ted", False))
             is_ref = bool(dim.get("is_reference", False))
             is_env = bool(dim.get("is_envelope", False)) or dtype == "OverallEnvelope"
@@ -662,6 +674,19 @@ class PlanValidator(object):
                 self.add_error("INVALID_DIM_TYPE", did, "Unsupported dim_type '{0}'.".format(dtype), "Use valid schema enum.")
             if modifier not in VALID_DIM_MODIFIERS:
                 self.add_error("INVALID_DIM_MODIFIER", did, "Invalid modifier '{0}'.".format(modifier), "Use 'NONE' or 'E'.")
+            for sm in size_mods:
+                if sm not in VALID_SIZE_MODIFIERS:
+                    self.add_error("INVALID_SIZE_MODIFIER", did, "Unsupported ISO 14405 size_modifier '{0}'.".format(sm), "Use valid ISO 14405 modifier.")
+            if is_ted and size_mods:
+                self.add_error("TED_HAS_SIZE_MODIFIER", did, "TED dimension must not carry ISO 14405 size_modifiers.", "Clear size_modifiers on TED.")
+            if "F" in size_mods:
+                notes_text = " ".join(self.plan.get("general_notes", []))
+                if "ISO 10579" not in notes_text:
+                    self.add_warning(
+                        "MISSING_ISO_10579_NOTE", did,
+                        "Free-state modifier 'F' requires an ISO 10579-NR reference in general_notes.",
+                        "Add ISO 10579-NR non-rigid inspection condition to general_notes."
+                    )
 
             if is_ted:
                 if is_ref:
@@ -691,7 +716,8 @@ class PlanValidator(object):
             if feat and dtype in SIZE_DIM_TYPES and not is_ted and not is_ref:
                 roles = get_feature_roles(feat)
                 hits = roles.intersection(ENVELOPE_REQUIRED_ROLES)
-                if hits and modifier != "E":
+                has_env_e = (modifier == "E") or ("E" in size_mods)
+                if hits and not has_env_e:
                     self.add_error(
                         "REDLINE_MISSING_ENVELOPE_E", did,
                         "Precision feature {0} ({1}) requires Envelope 'E'.".format(fid, ", ".join(sorted(hits))),
@@ -704,6 +730,57 @@ class PlanValidator(object):
                 "No overall envelope dimensions (total L/W/H or OD/H) marked in dimensions[].",
                 "Add overall part envelope dimensions with is_envelope=true (use is_reference=true if closing a chain)."
             )
+        self._check_closed_chains()
+
+    def _check_closed_chains(self) -> None:
+        """Detect explicit closed non-reference linear dimension chains in the same view/direction."""
+        graphs = {}  # type: Dict[Any, Dict[str, List[Any]]]
+        for dim in self.plan.get("dimensions", []):
+            if dim.get("is_ted", False) or dim.get("is_reference", False):
+                continue
+            dtype = dim.get("dim_type")
+            if dtype not in ("Linear", "Depth", "OverallEnvelope"):
+                continue
+            src = dim.get("feat_id")
+            dst = dim.get("reference_feat_id") or dim.get("origin_feat_id")
+            if not src or not dst or src == dst:
+                continue
+            vid = dim.get("view_id")
+            quad = dim.get("quadrant_hint")
+            axis_bucket = "H" if quad in ("Top", "Bottom") else ("V" if quad in ("Left", "Right") else dtype)
+            key = (vid, axis_bucket)
+            adj = graphs.setdefault(key, {})
+            did = str(dim.get("dim_id"))
+            adj.setdefault(src, []).append((dst, did))
+            adj.setdefault(dst, []).append((src, did))
+        reported = set()  # type: Set[str]
+        for key, adj in graphs.items():
+            visited = set()  # type: Set[str]
+            for start in adj:
+                if start in visited:
+                    continue
+                parent = {start: (None, None)}
+                stack = [start]
+                visited.add(start)
+                while stack:
+                    node = stack.pop()
+                    p_node, p_dim = parent[node]
+                    for nxt, did in adj.get(node, []):
+                        if nxt == p_node and did == p_dim:
+                            continue
+                        if nxt in visited:
+                            cycle_sig = "{0}:{1}".format(key[0], min(node, nxt) + "-" + max(node, nxt))
+                            if cycle_sig not in reported:
+                                reported.add(cycle_sig)
+                                self.add_error(
+                                    "CLOSED_DIMENSION_CHAIN", did,
+                                    "Closed linear dimension chain detected in {0} involving '{1}'.".format(key[0], did),
+                                    "Mark the closing overall or non-critical dimension as is_reference=true or remove redundant tolerance."
+                                )
+                        else:
+                            visited.add(nxt)
+                            parent[nxt] = (node, did)
+                            stack.append(nxt)
 
     def _check_gdt_frames(self) -> None:
         dimensions = self.plan.get("dimensions", [])
@@ -722,9 +799,15 @@ class PlanValidator(object):
             diam_zone = bool(gdt.get("diameter_zone", False))
             tol_val = gdt.get("tolerance_value")
             zone_mod = str(gdt.get("zone_modifier", "NONE"))
+            rpr = bool(gdt.get("reciprocity_modifier", False))
             combined_zone = bool(gdt.get("combined_zone", False))
+            separate_zone = bool(gdt.get("separate_zone", False))
             proj_h = gdt.get("projected_zone_height_mm")
+            uz_offset = gdt.get("unequal_zone_offset_mm")
+            all_around = bool(gdt.get("all_around", False))
+            free_state = bool(gdt.get("free_state", False))
             datum_refs = gdt.get("datums", [])
+            secondary = gdt.get("secondary_frame")
 
             feat = self.features_by_id.get(fid)
             roles = get_feature_roles(feat) if feat else set()
@@ -739,6 +822,25 @@ class PlanValidator(object):
                 self.add_error("INVALID_ZONE_MODIFIER", gid, "Invalid zone_modifier '{0}'.".format(zone_mod), "Use 'NONE', 'M', or 'L'.")
             if proj_h is not None and (not isinstance(proj_h, (int, float)) or float(proj_h) <= 0):
                 self.add_error("INVALID_PROJECTED_ZONE", gid, "projected_zone_height_mm must be > 0.", "Set positive height or null.")
+            if combined_zone and separate_zone:
+                self.add_error("CZ_AND_SZ_CONFLICT", gid, "combined_zone (CZ) and separate_zone (SZ) cannot both be true.", "Choose either CZ or SZ.")
+            if uz_offset is not None and symbol not in PROFILE_SYMBOLS:
+                self.add_error("UZ_PROFILE_ONLY", gid, "unequal_zone_offset_mm (UZ) is only valid for ProfileLine/ProfileSurface.", "Clear unequal_zone_offset_mm or use Profile.")
+            if all_around and symbol not in PROFILE_SYMBOLS:
+                self.add_error("ALL_AROUND_PROFILE_ONLY", gid, "all_around is only valid for ProfileLine/ProfileSurface.", "Set all_around=false.")
+            if rpr:
+                if zone_mod not in ("M", "L"):
+                    self.add_error("RPR_REQUIRES_M_OR_L", gid, "Reciprocity modifier (R) requires zone_modifier 'M' or 'L'.", "Set zone_modifier='M'/'L' or reciprocity_modifier=false.")
+                elif isinstance(tol_val, (int, float)) and float(tol_val) == 0.0:
+                    self.add_error("RPR_REDUNDANT_WITH_ZERO_TOL", gid, "0M/0L already merges the entire zone into size; reciprocity (R) is redundant.", "Set reciprocity_modifier=false when tolerance_value=0.")
+            if free_state:
+                notes_text = " ".join(self.plan.get("general_notes", []))
+                if "ISO 10579" not in notes_text:
+                    self.add_warning(
+                        "MISSING_ISO_10579_NOTE", gid,
+                        "Free-state modifier (F) requires an ISO 10579-NR note in general_notes.",
+                        "Add ISO 10579-NR non-rigid condition to general_notes."
+                    )
 
             view_type = self.views_by_id.get(gdt.get("view_id"), {}).get("type")
             attach, parents = frame_attachment(gdt, feat or {}, dimensions, view_type)
@@ -747,13 +849,17 @@ class PlanValidator(object):
                                "Select the matching size with dimension_id. A cylindrical surface extension requires a sectional diameter.")
             self._check_diameter_zone(gid, symbol, diam_zone, gtype, attach)
             self._check_attach_syntax(gid, fid, symbol, attach, zone_mod, gtype)
-            self._check_gdt_datum_refs(gid, fid, symbol, zone_mod, datum_refs)
-            self._check_iso5458_combined_zone(gid, fid, symbol, combined_zone, feat, datum_refs)
+            self._check_gdt_datum_refs(gid, fid, symbol, zone_mod, datum_refs, feat=feat, combined_zone=combined_zone)
+            self._check_iso5458_combined_zone(gid, fid, symbol, combined_zone, feat, datum_refs, separate_zone=separate_zone)
             self._check_redlines(gid, fid, tol_val, zone_mod, roles)
             if isinstance(tol_val, (int, float)):
+                self._check_form_vs_size(gid, fid, symbol, float(tol_val), attach, free_state, dimensions)
                 self._check_zero_m_and_mmvs(gid, fid, float(tol_val), zone_mod, feat, roles, dimensions, gdt)
+                self._check_lmr_and_lmvs(gid, fid, float(tol_val), zone_mod, feat, roles, dimensions, gdt)
             if symbol in TED_REQUIRED_SYMBOLS:
                 self._check_ted_completeness(gid, fid, feat, gdt, dimensions)
+            if isinstance(secondary, dict):
+                self._check_secondary_frame(gid, fid, gdt, secondary, feat, roles, gtype, attach, dimensions)
 
     def _check_diameter_zone(self, gid: str, symbol: str, diam_zone: bool, gtype: str, attach: str) -> None:
         if symbol in NO_DIAMETER_ZONE_SYMBOLS and diam_zone:
@@ -767,6 +873,12 @@ class PlanValidator(object):
                 "MISSING_DIAMETER_ZONE", gid,
                 "Cylindrical '{0}' control requires diameter_zone=true (∅).".format(symbol),
                 "Set diameter_zone=true."
+            )
+        if gtype in NON_CYLINDRICAL_FOS_TYPES and diam_zone:
+            self.add_error(
+                "NON_CYLINDRICAL_DIAMETER_ZONE", gid,
+                "Non-cylindrical feature ({0}) must not use diameter_zone=true (∅).".format(gtype),
+                "Set diameter_zone=false for parallel-plane tolerance zone."
             )
 
     def _check_attach_syntax(self, gid: str, fid: str, symbol: str, attach: str, zone_mod: str, gtype: str) -> None:
@@ -788,14 +900,22 @@ class PlanValidator(object):
             if gtype in NON_FOS_GEOM_TYPES:
                 self.add_error("NON_FOS_FORBIDS_M", gid, "Non-FOS feature {0} ({1}) forbids '{2}'.".format(fid, gtype, zone_mod), "Set zone_modifier='NONE'.")
 
-    def _check_gdt_datum_refs(self, gid: str, fid: str, symbol: str, zone_mod: str, datum_refs: List[Dict[str, Any]]) -> None:
+    def _check_gdt_datum_refs(
+        self, gid: str, fid: str, symbol: str, zone_mod: str,
+        datum_refs: List[Dict[str, Any]], feat: Optional[Dict[str, Any]] = None,
+        combined_zone: bool = False
+    ) -> None:
         owned_labels = set([d.get("datum_label") for d in self.datums_by_feat.get(fid, [])])
         if "A" in owned_labels:
             if symbol not in FORM_SYMBOLS or len(datum_refs) > 0:
                 self.add_error("DATUM_A_MUST_BE_FORM_ONLY", gid, "Primary Datum A only allows form tolerances.", "Use Flatness/Cylindricity with empty datums[].")
             if zone_mod != "NONE":
                 self.add_error("DATUM_A_FORBIDS_M", gid, "Datum A self-control forbids modifier.", "Set zone_modifier='NONE'.")
-        if symbol in ("Perpendicularity", "Parallelism", "Angularity", "Position", "Concentricity", "Symmetry", "Runout", "TotalRunout") and not datum_refs:
+        is_pattern_only_position = (
+            symbol == "Position" and not datum_refs and combined_zone
+            and feat is not None and isinstance(feat.get("count"), int) and feat.get("count", 0) >= 2
+        )
+        if symbol in ("Perpendicularity", "Parallelism", "Angularity", "Position", "Concentricity", "Symmetry", "Runout", "TotalRunout") and not datum_refs and not is_pattern_only_position:
             self.add_error("DATUM_REQUIRED", gid, symbol + " requires a datum in this drafting profile.", "Supply the functional datum system.")
         if symbol in FORM_SYMBOLS and len(datum_refs) > 0:
             self.add_error("FORM_TOLERANCE_WITH_DATUMS", gid, "Form tolerance must not reference datums.", "Clear datums[].")
@@ -818,28 +938,50 @@ class PlanValidator(object):
 
         for ref in datum_refs:
             ref_mod = str(ref.get("modifier", "NONE"))
-            for lbl in str(ref.get("label", "")).split("-"):
+            labels = str(ref.get("label", "")).split("-")
+            member_mods = ref.get("member_modifiers")
+            if member_mods is not None:
+                if len(member_mods) != len(labels):
+                    self.add_error(
+                        "INVALID_MEMBER_MODIFIERS", gid,
+                        "Datum '{0}' member_modifiers length ({1}) != member count ({2}).".format(
+                            ref.get("label"), len(member_mods), len(labels)
+                        ),
+                        "Match member_modifiers count to each letter in the compound datum."
+                    )
+                    effective_mods = [ref_mod] * len(labels)
+                else:
+                    effective_mods = [str(m) for m in member_mods]
+            else:
+                effective_mods = [ref_mod] * len(labels)
+            for lbl, eff_mod in zip(labels, effective_mods):
                 if lbl in owned_labels:
                     self.add_error("DATUM_SELF_REFERENCE", gid, "Feature {0} references its own datum '{1}'.".format(fid, lbl), "Remove self-reference.")
                 datum_obj = self.datums_by_label.get(lbl)
                 if not datum_obj:
                     self.add_error("UNKNOWN_DATUM_REF", gid, "Undefined datum '{0}'.".format(lbl), "Define datum in datums[].")
                     continue
-                if ref_mod in ("M", "L"):
-                    if datum_obj.get("attach_target") == "SURFACE_OR_EDGE":
-                        self.add_error("PLANAR_DATUM_REF_FORBIDS_M", gid, "Planar datum '{0}' forbids '{1}'.".format(lbl, ref_mod), "Set datum modifier='NONE'.")
+                if eff_mod in ("M", "L"):
+                    d_attach = datum_attach(datum_obj)
                     dfeat = self.features_by_id.get(datum_obj.get("feat_id", ""))
+                    d_opposing = self.features_by_id.get(datum_obj.get("opposed_feat_id"))
+                    d_geom = datum_geometry(dfeat, d_opposing) if dfeat else None
+                    if d_attach in ("SURFACE_EDGE", "EXT_LINE_OFFSET") or d_geom == "surface":
+                        self.add_error("PLANAR_DATUM_REF_FORBIDS_M", gid, "Planar datum '{0}' forbids '{1}'.".format(lbl, eff_mod), "Set datum modifier='NONE'.")
                     if dfeat and get_feature_roles(dfeat).intersection(REDLINE_NO_M_ROLES):
                         self.add_error("REDLINE_DATUM_REF_FORBIDS_M", gid, "Red-line datum '{0}' forbids datum shift.".format(lbl), "Set datum modifier='NONE'.")
 
     def _check_iso5458_combined_zone(
         self, gid: str, fid: str, symbol: str, combined_zone: bool,
-        feat: Optional[Dict[str, Any]], datum_refs: List[Dict[str, Any]]
+        feat: Optional[Dict[str, Any]], datum_refs: List[Dict[str, Any]],
+        separate_zone: bool = False
     ) -> None:
         if symbol != "Position" or not feat:
             return
         count = feat.get("count")
         if not isinstance(count, int) or count < 2:
+            return
+        if separate_zone:
             return
         # Collect constrained DOFs from referenced datums
         constrained_dofs = set()  # type: Set[str]
@@ -858,6 +1000,119 @@ class PlanValidator(object):
                 ),
                 "Set combined_zone=true (CZ) or add a tertiary clocking datum C locking the remaining DOF."
             )
+
+    def _check_form_vs_size(
+        self, gid: str, fid: str, symbol: str, tol_val: float,
+        attach: str, free_state: bool, dimensions: List[Dict[str, Any]]
+    ) -> None:
+        if symbol not in FORM_SYMBOLS or free_state or attach == "DIMENSION_LINE":
+            return
+        size_dims = find_size_dimensions(fid, dimensions)
+        if not size_dims:
+            return
+        dim = size_dims[0]
+        upper, lower = dim.get("upper_tol"), dim.get("lower_tol")
+        if upper is None or lower is None:
+            return
+        band = float(upper) - float(lower)
+        if band <= 0:
+            return
+        if symbol in ("Circularity", "Cylindricity"):
+            if tol_val >= band / 2.0 - 1e-9:
+                self.add_error(
+                    "FORM_EXCEEDS_SIZE_TOL", gid,
+                    "{0} ({1:.4f} mm radial) must be strictly less than half the size tolerance band ({2:.4f} mm).".format(
+                        symbol, tol_val, band / 2.0
+                    ),
+                    "Tighten radial form tolerance below size_band / 2 (unless non-rigid free-state F)."
+                )
+        elif tol_val >= band - 1e-9:
+            self.add_error(
+                "FORM_EXCEEDS_SIZE_TOL", gid,
+                "{0} ({1:.4f} mm) must be strictly less than the size tolerance band ({2:.4f} mm).".format(
+                    symbol, tol_val, band
+                ),
+                "Tighten form tolerance below size tolerance band (unless non-rigid free-state F)."
+            )
+
+    def _check_lmr_and_lmvs(
+        self, gid: str, fid: str, tol_val: float, zone_mod: str,
+        feat: Optional[Dict[str, Any]], roles: Set[str],
+        dimensions: List[Dict[str, Any]], gdt: Dict[str, Any]
+    ) -> None:
+        if zone_mod != "L":
+            return
+        if tol_val == 0.0 and roles.intersection(THREADED_ROLES):
+            self.add_error("THREADED_HOLE_FORBIDS_ZERO_L", gid, "Threaded hole {0} forbids 0L.".format(fid), "Use non-zero Position or M.")
+        size_dims = find_size_dimensions(fid, dimensions)
+        if not size_dims:
+            self.add_error("LMR_MISSING_SIZE_DIM", gid, "LMR feature {0} lacks size dimension.".format(fid), "Add Diameter/Width dimension.")
+            return
+        dim = size_dims[0]
+        did = str(dim.get("dim_id"))
+        has_env_e = (dim.get("modifier", "NONE") == "E") or ("E" in (dim.get("size_modifiers") or []))
+        if has_env_e:
+            self.add_error(
+                "LMR_REDUNDANT_ENVELOPE_E", did,
+                "ISO 2692 LMR (L) feature should not stack Envelope 'E' (over-constrains wall-thickness benefit).",
+                "Set modifier='NONE' on LMR-controlled feature."
+            )
+        upper, lower, nominal = dim.get("upper_tol"), dim.get("lower_tol"), dim.get("nominal")
+        if upper is None or lower is None or not isinstance(nominal, (int, float)):
+            self.add_error("LMR_MISSING_NUMERIC_TOL", did, "LMR dimension requires numeric nominal/upper_tol/lower_tol.", "Specify explicit numeric limits.")
+            return
+        nom_f = float(nominal)
+        external = is_external_feature(feat, roles)
+        if not external:
+            lmc = nom_f + float(upper)
+            lmvs = lmc + float(tol_val)
+            if feat is not None and gdt.get("symbol") == "Position" and gdt.get("diameter_zone"):
+                evidence = feat.get("wall_evidence") or {}
+                edge = feat.get("min_edge_distance_mm")
+                if evidence.get("status") == "measured" and type(edge) in (int, float) and math.isfinite(edge):
+                    wall = float(edge) - lmvs / 2.0
+                    if wall < MIN_WALL_ERROR_MM - 1e-9:
+                        self.add_error("LMR_WALL_THICKNESS_VIOLATION", did, "LMR worst wall from LMVB ({:.3f}) is {:.3f} mm.".format(lmvs, wall), "Reduce hole LMC or LMR tolerance.")
+                    elif wall < MIN_WALL_WARN_MM - 1e-9:
+                        self.add_warning("LMR_WALL_THICKNESS_MARGINAL", did, "LMR worst wall from LMVB ({:.3f}) is {:.3f} mm.".format(lmvs, wall), "Verify required wall strength.")
+        else:
+            lmc = nom_f + float(lower)
+            lmvs = lmc - float(tol_val)
+            if lmvs <= 0.0:
+                self.add_error("LMVS_NON_POSITIVE", gid, "External LMVS {:.3f} mm <= 0.".format(lmvs), "Tighten LMR tolerance or increase external LMC.")
+
+    def _check_secondary_frame(
+        self, gid: str, fid: str, primary: Dict[str, Any], secondary: Dict[str, Any],
+        feat: Optional[Dict[str, Any]], roles: Set[str], gtype: str, attach: str,
+        dimensions: List[Dict[str, Any]]
+    ) -> None:
+        sgid = gid + "#2"
+        s_sym = str(secondary.get("symbol", ""))
+        s_tol = secondary.get("tolerance_value")
+        p_tol = primary.get("tolerance_value")
+        s_mod = str(secondary.get("zone_modifier", "NONE"))
+        s_cz = bool(secondary.get("combined_zone", False))
+        s_sz = bool(secondary.get("separate_zone", False))
+        s_rpr = bool(secondary.get("reciprocity_modifier", False))
+        s_uz = secondary.get("unequal_zone_offset_mm")
+        s_datums = secondary.get("datums", [])
+        if isinstance(s_tol, (int, float)) and isinstance(p_tol, (int, float)) and float(s_tol) >= float(p_tol) - 1e-9:
+            self.add_error(
+                "SECONDARY_TOL_NOT_TIGHTER", sgid,
+                "Secondary frame tolerance ({0}) must be strictly tighter than primary ({1}).".format(s_tol, p_tol),
+                "Tighten secondary_frame.tolerance_value below the upper tier."
+            )
+        if s_cz and s_sz:
+            self.add_error("CZ_AND_SZ_CONFLICT", sgid, "Secondary frame cannot set both CZ and SZ.", "Choose CZ or SZ.")
+        if s_uz is not None and s_sym not in PROFILE_SYMBOLS:
+            self.add_error("UZ_PROFILE_ONLY", sgid, "Secondary frame UZ is only valid for Profile.", "Clear unequal_zone_offset_mm.")
+        if s_rpr and (s_mod not in ("M", "L") or (isinstance(s_tol, (int, float)) and float(s_tol) == 0.0)):
+            self.add_error("RPR_INVALID_ON_SECONDARY", sgid, "Secondary reciprocity (R) requires non-zero M or L.", "Fix secondary zone_modifier or clear reciprocity_modifier.")
+        self._check_diameter_zone(sgid, s_sym, bool(secondary.get("diameter_zone", False)), gtype, attach)
+        self._check_attach_syntax(sgid, fid, s_sym, attach, s_mod, gtype)
+        self._check_gdt_datum_refs(sgid, fid, s_sym, s_mod, s_datums, feat=feat, combined_zone=s_cz)
+        self._check_iso5458_combined_zone(sgid, fid, s_sym, s_cz, feat, s_datums, separate_zone=s_sz)
+        self._check_redlines(sgid, fid, s_tol, s_mod, roles)
 
     def _check_redlines(self, gid: str, fid: str, tol_val: Any, zone_mod: str, roles: Set[str]) -> None:
         red_hits = roles.intersection(REDLINE_NO_M_ROLES)
@@ -892,7 +1147,7 @@ class PlanValidator(object):
         nominal = dim.get("nominal")
         upper = dim.get("upper_tol")
         lower = dim.get("lower_tol")
-        if is_zero_m and dim.get("modifier", "NONE") == "E":
+        if is_zero_m and (dim.get("modifier", "NONE") == "E" or "E" in (dim.get("size_modifiers") or [])):
             self.add_error("ZERO_M_REDUNDANT_ENVELOPE_E", did, "0M feature must not redundantly stack 'E'.", "Set modifier='NONE'.")
         if upper is None or lower is None:
             if is_zero_m:
@@ -1058,11 +1313,19 @@ class PlanValidator(object):
 
     def _check_general_hygiene(self) -> None:
         notes_text = " ".join(self.plan.get("general_notes", []))
+        standard_text = str(self.plan.get("standard", ""))
         if BOGUS_ISO_22081_CLASS_RE.search(notes_text):
             self.add_error(
                 "BOGUS_ISO_22081_CLASS", "GENERAL_NOTES",
                 "ISO 22081:2021 has NO tolerance class suffix (like -mK/-fH).",
                 "State explicit general surface profile and linear size tolerance values per ISO 22081."
+            )
+        hit = CROSS_STANDARD_CONTAMINATION_RE.search(notes_text) or CROSS_STANDARD_CONTAMINATION_RE.search(standard_text)
+        if hit:
+            self.add_error(
+                "CROSS_STANDARD_CONTAMINATION", "GENERAL_NOTES",
+                "Detected non-ISO / legacy standard token '{0}' in plan standard or general_notes.".format(hit.group(0)),
+                "Remove ASME Y14.5 / legacy GB/T 1804 / GB/T 1184 / ISO 2768 conventions; follow references/standard_isolation_iso_vs_asme.md."
             )
         if "ISO 8015" not in notes_text:
             self.add_warning("NOTES_MISSING_ISO_8015", "GENERAL_NOTES", "Missing ISO 8015 independency note.", "State ISO 8015 independency principle.")

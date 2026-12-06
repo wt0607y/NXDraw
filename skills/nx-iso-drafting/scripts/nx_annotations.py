@@ -604,6 +604,33 @@ def _place_native_linear(part, obj, row, view_bbox):
     raise VerificationError("NX could not place a native dimension on tier {:.2f}: {}".format(row["tier_mm"], actual))
 
 
+_SIZE_MOD_GLYPHS = {"E": "Ⓔ", "F": "Ⓕ"}
+_BARE_SIZE_MODS = frozenset(("UF", "CT", "ACS", "SCS", "ALS"))
+
+
+def _size_modifier_tokens(item):
+    """Build ordered ISO 14405 appended-text tokens for a size dimension."""
+    tokens = []
+    if item.get("modifier") == "E":
+        tokens.append("Ⓔ")
+    for mod in item.get("size_modifiers") or []:
+        tok = _SIZE_MOD_GLYPHS.get(mod) or (mod if mod in _BARE_SIZE_MODS else "({})".format(mod))
+        if tok not in tokens:
+            tokens.append(tok)
+    return tokens
+
+
+def _resolve_datum_member_modifiers(ref):
+    """Return per-letter material modifiers for single or compound ISO 5459/2692 datums."""
+    letters = ref["label"].split("-")
+    member_mods = ref.get("member_modifiers")
+    if member_mods is not None:
+        require(len(member_mods) == len(letters),
+                "Datum {} member_modifiers length mismatch".format(ref["label"]))
+        return list(member_mods)
+    return [ref["modifier"]] * len(letters)
+
+
 def _dimension_style(part,b,item,measured,radial):
     nx,ann,_ = _nx()
     dtype = item["dim_type"]
@@ -636,12 +663,13 @@ def _dimension_style(part,b,item,measured,radial):
             style.LowerToleranceMetric = lo
     if item.get("count_prefix",1) and item.get("count_prefix",1) > 1:
         b.AppendedText.SetBefore(["{}x".format(item["count_prefix"])])
-    if item.get("modifier") == "E":
-        # The 58 template's stroke font displays U+24BA as a missing
-        # glyph. Change only appended text to a font containing the ISO E.
+    after_tokens = _size_modifier_tokens(item)
+    if after_tokens:
+        # The 58 template's stroke font displays U+24BA/U+24BB as missing
+        # glyphs. Change only appended text to a font containing ISO symbols.
         font_id = part.Fonts.AddFont("Segoe UI Symbol", nx.FontCollection.Type.Standard)
         b.Style.LetteringStyle.AppendedTextFont = font_id
-        b.AppendedText.SetAfter(["Ⓔ"])
+        b.AppendedText.SetAfter([" ".join(after_tokens)])
 
 
 _CHARACTERISTICS = {"ProfileLine":"ProfileOfALine", "ProfileSurface":"ProfileOfASurface", "Runout":"CircularRunout"}
@@ -649,43 +677,53 @@ _MODIFIERS = {"NONE":"NotSet", "M":"MaximumMaterialCondition", "L":"LeastMateria
 _SLOTS = ("Primary","Secondary","Tertiary")
 
 
-def _frame(builder, part, item, write):
-    """Use the same public NX fields for read-back; compare, never synthesize actuals."""
-    _, ann, _ = _nx()
-    expected = getattr(ann.FeatureControlFrameBuilder.FcfCharacteristic,
-                       _CHARACTERISTICS.get(item["symbol"],item["symbol"]))
-    if write:
-        builder.Characteristic = expected
-        builder.FrameStyle = ann.FeatureControlFrameBuilder.FcfFrameStyle.SingleFrame
-    require(builder.Characteristic == expected, "Wrong FCF characteristic")
-    rows = builder.FeatureControlFrameDataList
-    if write and rows.Length == 0:
-        rows.Append(part.Annotations.CreateFeatureControlFrameDataBuilder(ann.FeatureControlFrameData.Null))
-    # Siemens documents that this list always has at least two slots, even for
-    # a SingleFrame. Only its first slot participates in a single-frame FCF.
-    require(builder.FrameStyle == ann.FeatureControlFrameBuilder.FcfFrameStyle.SingleFrame,
-            "Unexpected composite frame")
-    require(rows.Length >= 1, "NX feature control frame lacks a tolerance row")
-    row = rows.FindItem(0)
+def _set_optional_bool(obj, names, value, label, write):
+    for name in names:
+        if hasattr(obj, name):
+            if write:
+                setattr(obj, name, bool(value))
+            require(bool(getattr(obj, name)) == bool(value), "FCF {} changed".format(label))
+            return True
+    if value:
+        raise VerificationError("This NX binding does not expose native FCF property for {}".format(label))
+    return False
+
+
+def _apply_fcf_row(row, part, spec, ann, write):
     zone_enum = ann.FeatureControlFrameDataBuilder.ToleranceZoneShape
     mod_enum = ann.FeatureControlFrameDataBuilder.ToleranceMaterialModifier
     d_enum = ann.DatumReferenceBuilder.DatumReferenceMaterialCondition
-    fields = {"ZoneShape": zone_enum.Diameter if item["diameter_zone"] else zone_enum.NotSet,
-              "MaterialModifier": getattr(mod_enum,_MODIFIERS[item["zone_modifier"]]),
-              "CommonZone": bool(item["combined_zone"]),
-              "Projected": item.get("projected_zone_height_mm") is not None}
+    fields = {"ZoneShape": zone_enum.Diameter if spec["diameter_zone"] else zone_enum.NotSet,
+              "MaterialModifier": getattr(mod_enum,_MODIFIERS[spec["zone_modifier"]]),
+              "CommonZone": bool(spec["combined_zone"]),
+              "Projected": spec.get("projected_zone_height_mm") is not None}
     for field, value in fields.items():
         if write:
             setattr(row,field,value)
         require(getattr(row,field) == value, "FCF field {} changed".format(field))
+    if spec.get("reciprocity_modifier"):
+        _set_optional_bool(row, ("Reciprocity", "ReciprocityModifier"), True, "reciprocity (R)", write)
+    if spec.get("free_state"):
+        _set_optional_bool(row, ("FreeState", "FreeStateModifier"), True, "free state (F)", write)
+    if spec.get("separate_zone"):
+        _set_optional_bool(row, ("SeparateZone", "SeparateRequirement"), True, "separate zone (SZ)", write)
+    uz = spec.get("unequal_zone_offset_mm")
+    if uz is not None:
+        flag_set = _set_optional_bool(row, ("UnequalToleranceZone", "UnequalZone"), True, "unequal zone (UZ)", write)
+        require(flag_set, "This NX binding does not support ISO UZ unequal zone")
+        val_attr = next((n for n in ("UnequalToleranceZoneValue", "UnequalZoneValue", "UnequalToleranceValue") if hasattr(row, n)), None)
+        require(val_attr is not None, "This NX binding does not expose native UZ offset value")
+        if write:
+            setattr(row, val_attr, str(uz))
+        near(float(getattr(row, val_attr)), float(uz), "FCF UZ offset", 1.e-9)
     if write:
-        row.ToleranceValue = str(item["tolerance_value"])
+        row.ToleranceValue = str(spec["tolerance_value"])
         if fields["Projected"]:
-            row.ProjectedValue = str(item["projected_zone_height_mm"])
-    near(float(row.ToleranceValue), item["tolerance_value"], "FCF tolerance", 1.e-9)
+            row.ProjectedValue = str(spec["projected_zone_height_mm"])
+    near(float(row.ToleranceValue), spec["tolerance_value"], "FCF tolerance", 1.e-9)
     if fields["Projected"]:
-        near(float(row.ProjectedValue),item["projected_zone_height_mm"],"Projected zone height")
-    refs = item["datums"]
+        near(float(row.ProjectedValue),spec["projected_zone_height_mm"],"Projected zone height")
+    refs = spec["datums"]
     require(len(refs) <= 3, "At most three native datum slots are available")
     actual_refs = []
     for idx,prefix in enumerate(_SLOTS):
@@ -693,12 +731,13 @@ def _frame(builder, part, item, write):
         compound = getattr(row,prefix+"CompoundDatumReference").DatumReferenceList
         ref = refs[idx] if idx < len(refs) else None
         letters = ref["label"].split("-") if ref else []
-        mod = getattr(d_enum,_MODIFIERS[ref["modifier"]]) if ref else d_enum.NotSet
+        member_mod_keys = _resolve_datum_member_modifiers(ref) if ref else []
+        member_mods = [getattr(d_enum,_MODIFIERS[m]) for m in member_mod_keys]
         if len(letters) > 1:
             if write:
-                for letter in letters:
+                for letter, m_enum in zip(letters, member_mods):
                     data = part.Annotations.CreateDatumReferenceBuilder()
-                    data.Letter, data.MaterialCondition = letter,mod
+                    data.Letter, data.MaterialCondition = letter, m_enum
                     compound.Append(data)
             require(compound.Length == len(letters),"Common datum must contain each native reference")
             slots = [compound.FindItem(i) for i in range(compound.Length)]
@@ -706,23 +745,76 @@ def _frame(builder, part, item, write):
             require(compound.Length == 0, "Unexpected compound datum")
             slots = [single] if letters else []
             if write and letters:
-                single.Letter, single.MaterialCondition = letters[0],mod
+                single.Letter, single.MaterialCondition = letters[0], member_mods[0]
             if not letters:
                 require(not single.Letter, "Unexpected datum reference")
-        for slot, letter in zip(slots,letters):
-            require(slot.Letter == letter and slot.MaterialCondition == mod, "Datum reference or modifier changed")
+        for slot, letter, m_enum in zip(slots, letters, member_mods):
+            require(slot.Letter == letter and slot.MaterialCondition == m_enum, "Datum reference or modifier changed")
         if ref:
-            actual_refs.append({"label":"-".join(s.Letter for s in slots),
-                                "modifier":next(k for k,v in _MODIFIERS.items() if getattr(d_enum,v) == slots[0].MaterialCondition)})
+            read_mods = [next(k for k,v in _MODIFIERS.items() if getattr(d_enum,v) == s.MaterialCondition) for s in slots]
+            entry = {"label":"-".join(s.Letter for s in slots), "modifier":read_mods[0]}
+            if ref.get("member_modifiers") is not None:
+                entry["member_modifiers"] = read_mods
+            actual_refs.append(entry)
+    row_result = {
+        "zone_shape":"Diameter" if row.ZoneShape == zone_enum.Diameter else "None",
+        "tolerance_value":float(row.ToleranceValue),
+        "material_modifier":next(k for k,v in _MODIFIERS.items() if row.MaterialModifier == getattr(mod_enum,v)),
+        "combined_zone":row.CommonZone,
+        "projected_zone_height_mm":float(row.ProjectedValue) if row.Projected else None,
+        "datums":actual_refs,
+    }
+    if spec.get("reciprocity_modifier"):
+        row_result["reciprocity_modifier"] = True
+    if spec.get("free_state"):
+        row_result["free_state"] = True
+    if spec.get("separate_zone"):
+        row_result["separate_zone"] = True
+    if uz is not None:
+        row_result["unequal_zone_offset_mm"] = float(uz)
+    return row_result
+
+
+def _frame(builder, part, item, write):
+    """Use the same public NX fields for read-back; compare, never synthesize actuals."""
+    _, ann, _ = _nx()
+    expected = getattr(ann.FeatureControlFrameBuilder.FcfCharacteristic,
+                       _CHARACTERISTICS.get(item["symbol"],item["symbol"]))
+    secondary = item.get("secondary_frame")
+    style_enum = ann.FeatureControlFrameBuilder.FcfFrameStyle
+    if secondary is not None:
+        if secondary.get("symbol") == item["symbol"] and hasattr(style_enum, "CompositeFrame"):
+            target_style = style_enum.CompositeFrame
+        elif hasattr(style_enum, "StackedFrame"):
+            target_style = style_enum.StackedFrame
+        else:
+            target_style = style_enum.SingleFrame
+    else:
+        target_style = style_enum.SingleFrame
+    if write:
+        builder.Characteristic = expected
+        builder.FrameStyle = target_style
+    require(builder.Characteristic == expected, "Wrong FCF characteristic")
+    if item.get("all_around"):
+        _set_optional_bool(builder, ("AllAround", "AllAroundSymbol"), True, "all around", write)
+    rows = builder.FeatureControlFrameDataList
+    if write and rows.Length == 0:
+        rows.Append(part.Annotations.CreateFeatureControlFrameDataBuilder(ann.FeatureControlFrameData.Null))
+    # Siemens documents that this list always has at least two slots, even for
+    # a SingleFrame. Only its first slot participates in a single-frame FCF.
+    require(builder.FrameStyle == target_style, "Unexpected FCF frame style")
+    require(rows.Length >= (2 if secondary is not None else 1), "NX feature control frame lacks required tolerance row(s)")
+    primary_read = _apply_fcf_row(rows.FindItem(0), part, item, ann, write)
     char_enum = ann.FeatureControlFrameBuilder.FcfCharacteristic
     symbols = ("Position","Flatness","Straightness","Circularity","Cylindricity","Perpendicularity",
                "Parallelism","Angularity","Concentricity","Symmetry","Runout","TotalRunout","ProfileLine","ProfileSurface")
     actual_symbol = next(s for s in symbols if builder.Characteristic == getattr(char_enum,_CHARACTERISTICS.get(s,s)))
-    return {"characteristic":actual_symbol,"zone_shape":"Diameter" if row.ZoneShape == zone_enum.Diameter else "None",
-            "tolerance_value":float(row.ToleranceValue),
-            "material_modifier":next(k for k,v in _MODIFIERS.items() if row.MaterialModifier == getattr(mod_enum,v)),
-            "combined_zone":row.CommonZone,"projected_zone_height_mm":float(row.ProjectedValue) if row.Projected else None,
-            "datums":actual_refs}
+    result = dict(primary_read, characteristic=actual_symbol)
+    if item.get("all_around"):
+        result["all_around"] = True
+    if secondary is not None:
+        result["secondary_frame"] = _apply_fcf_row(rows.FindItem(1), part, secondary, ann, write)
+    return result
 
 
 def _symbol_builder(part, kind, obj):
@@ -1159,8 +1251,9 @@ def _dimension_read(obj, item):
         near(measured+hi, item["nominal"]+item["upper_tol"], "native upper size limit")
         result["absolute_limits"] = [measured+lo,measured+hi]
     text = obj.GetAppendedText()
-    if item.get("modifier") == "E":
-        require("Ⓔ" in "".join(text.GetAfterText()),"Envelope glyph missing after save")
+    after_text = "".join(text.GetAfterText())
+    for tok in _size_modifier_tokens(item):
+        require(tok in after_text, "ISO size modifier '{}' missing after save".format(tok))
     if item.get("count_prefix") and item["count_prefix"] > 1:
         require("{}x".format(item["count_prefix"]) in "".join(text.GetBeforeText()),"Pattern count prefix missing")
     return result

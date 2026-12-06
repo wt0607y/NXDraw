@@ -46,10 +46,10 @@ description: >-
   - **几何指纹绑定**：为每个特征记录类型、内外属性（`is_internal`）、法向/轴向、直径、深度、质心、面积、最小边距、PCD 阵列信息，**不修改原 `.prt`**。
 
 ### Stage 2 · ISO GPS 工程决策与 A3 比例/排版规划
-- 阅读 [iso_gps_decision_tree.md](./references/iso_gps_decision_tree.md)、[syntax_and_layout.md](./references/syntax_and_layout.md) 及 [negative_cases.md](./examples/negative_cases.md)。
+- 阅读 [standard_isolation_iso_vs_asme.md](./references/standard_isolation_iso_vs_asme.md)、[iso_gps_decision_tree.md](./references/iso_gps_decision_tree.md)、[part_family_view_and_notes_guide.md](./references/part_family_view_and_notes_guide.md)、[syntax_and_layout.md](./references/syntax_and_layout.md) 及 [negative_cases.md](./examples/negative_cases.md)。
 - 基于 `part_context.json` 做出工程决策，生成 `drawing_plan.json`（严格符合 [drawing_plan.schema.json](./schemas/drawing_plan.schema.json)）：
-  - 3-2-1 基准选择（仅选真实功能配合面；短轴 `L/D < 0.3` 严禁单独做第一基准）；
-  - `0Ⓜ` / `Ⓜ` / `CZ` / `Ⓟ` / `Ⓔ` 分配与 `MMVS` / `LMC` 残余壁厚校核；
+  - 3-2-1 基准选择（仅选真实功能配合面；短轴 `L/D < 0.3` 严禁单独做第一基准；孔-槽定位偏角 `< 5°~15°`）；
+  - `0Ⓜ` / `Ⓜ` / `Ⓛ` / `Ⓡ` / `CZ` / `SZ` / `UZ` / `Ⓟ` / `Ⓔ` / `Ⓕ` 分配与 `MMVS` / `LMVS` 残余壁厚校核；
   - 完整尺寸链（外形总尺寸、所有重要加工位尺寸与深度、TED 方框、无封闭尺寸链）；
   - 视图分工（隐藏线/相切边关闭，内部台阶与轴承室用剖视图，微小槽/特征配独立比例局部放大视图）。
 - 运行 [layout_and_scale.py](./scripts/layout_and_scale.py) 计算最优 A3 比例（自动写入 `sheet_scale` 与各视图落位中心 `sheet_layout`），不手工猜测坐标或比例。

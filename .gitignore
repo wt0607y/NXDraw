@@ -8,5 +8,6 @@ __pycache__/
 !skills/**/examples/**/*.png
 nx_batch_logs/
 scratch/
+/deliverables/
 .DS_Store
 Thumbs.db

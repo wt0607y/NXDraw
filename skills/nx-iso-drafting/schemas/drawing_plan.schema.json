@@ -143,6 +143,17 @@
           "lower_tol": { "type": ["number", "null"] },
           "iso_fit_code": { "type": ["string", "null"] },
           "modifier": { "type": "string", "enum": ["NONE", "E"] },
+          "size_modifiers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "LP", "LS", "GG", "GX", "GN", "GC", "CC", "CA", "CV",
+                "SX", "SN", "SA", "SM", "SD", "SR", "SQ",
+                "UF", "CT", "ACS", "SCS", "ALS", "F", "E"
+              ]
+            }
+          },
           "is_ted": { "type": "boolean" },
           "is_reference": { "type": "boolean" },
           "is_envelope": { "type": "boolean" },
@@ -182,8 +193,13 @@
           "diameter_zone": { "type": "boolean" },
           "tolerance_value": { "type": "number", "minimum": 0.0 },
           "zone_modifier": { "type": "string", "enum": ["NONE", "M", "L"] },
+          "reciprocity_modifier": { "type": "boolean" },
           "combined_zone": { "type": "boolean" },
+          "separate_zone": { "type": "boolean" },
           "projected_zone_height_mm": { "type": ["number", "null"], "exclusiveMinimum": 0.0 },
+          "unequal_zone_offset_mm": { "type": ["number", "null"] },
+          "all_around": { "type": "boolean" },
+          "free_state": { "type": "boolean" },
           "datums": {
             "type": "array",
             "maxItems": 3,
@@ -193,7 +209,53 @@
               "required": ["label", "modifier"],
               "properties": {
                 "label": { "type": "string", "pattern": "^[A-Z](-[A-Z])?$" },
-                "modifier": { "type": "string", "enum": ["NONE", "M", "L"] }
+                "modifier": { "type": "string", "enum": ["NONE", "M", "L"] },
+                "member_modifiers": {
+                  "type": ["array", "null"],
+                  "items": { "type": "string", "enum": ["NONE", "M", "L"] }
+                }
+              }
+            }
+          },
+          "secondary_frame": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["symbol", "diameter_zone", "tolerance_value", "zone_modifier", "combined_zone", "datums"],
+            "properties": {
+              "symbol": {
+                "type": "string",
+                "enum": [
+                  "Position", "Flatness", "Straightness", "Circularity", "Cylindricity",
+                  "Perpendicularity", "Parallelism", "Angularity", "Concentricity",
+                  "Symmetry", "Runout", "TotalRunout", "ProfileLine", "ProfileSurface"
+                ]
+              },
+              "diameter_zone": { "type": "boolean" },
+              "tolerance_value": { "type": "number", "minimum": 0.0 },
+              "zone_modifier": { "type": "string", "enum": ["NONE", "M", "L"] },
+              "reciprocity_modifier": { "type": "boolean" },
+              "combined_zone": { "type": "boolean" },
+              "separate_zone": { "type": "boolean" },
+              "projected_zone_height_mm": { "type": ["number", "null"], "exclusiveMinimum": 0.0 },
+              "unequal_zone_offset_mm": { "type": ["number", "null"] },
+              "free_state": { "type": "boolean" },
+              "orientation_only": { "type": "boolean" },
+              "datums": {
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["label", "modifier"],
+                  "properties": {
+                    "label": { "type": "string", "pattern": "^[A-Z](-[A-Z])?$" },
+                    "modifier": { "type": "string", "enum": ["NONE", "M", "L"] },
+                    "member_modifiers": {
+                      "type": ["array", "null"],
+                      "items": { "type": "string", "enum": ["NONE", "M", "L"] }
+                    }
+                  }
+                }
               }
             }
           },

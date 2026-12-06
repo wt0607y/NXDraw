@@ -60,7 +60,9 @@ NXDraw/
         ├── agents/openai.yaml                 # Skill 元数据
         ├── config/drafting_profile.json       # 多版本 NX、58图纸 A3 模板、比例与 ISO 22081 配置
         ├── references/
-        │   ├── iso_gps_decision_tree.md       # ISO GPS 决策树（0M/M、CZ、红线、ISO 22081）
+        │   ├── standard_isolation_iso_vs_asme.md # ISO GPS vs ASME Y14.5 vs 旧国标隔离红线与排雷
+        │   ├── iso_gps_decision_tree.md       # ISO GPS 决策树（0M/M/L/R、CZ、ISO 14405、ISO 22081）
+        │   ├── part_family_view_and_notes_guide.md # 六大零件族视图分工与 ISO 22081 工艺技术要求词库
         │   ├── syntax_and_layout.md           # 附着语法、视图分工、A3 自动比例与四象限排版
         │   ├── nx_master_model_api.md         # 双文档 Master Model 与 NX 12~2606 API 规范
         │   └── visual_critic_checklist.md     # 8 项多模态视觉审图清单

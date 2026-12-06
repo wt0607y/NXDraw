@@ -8,7 +8,8 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "nx-iso-drafting", "scripts"))
 from nx_compat import VerificationError, fit_parts, fit_enum, limits_at_measurement
 from nx_geom_map import matrix_point, choose_one, parallel_pairs
-from nx_annotations import _check_shift, _extension_clearance, _frame_slot, _oriented_box, _records, _target_dimension
+from nx_annotations import (_check_shift, _extension_clearance, _frame_slot, _oriented_box,
+                            _records, _resolve_datum_member_modifiers, _size_modifier_tokens, _target_dimension)
 from nx_annotation_text import self_text_hits
 from nx_annotation_layout import (_frame_offsets, _group_trials, _on_requested_side, frame_leader_side,
                                   frame_station_valid, size_stations, stacked_frame_gap)
@@ -169,6 +170,15 @@ class AnnotationContracts(unittest.TestCase):
     def test_patches_have_stable_datum_and_surface_targets(self):
         plan={"datums":[{"datum_label":"A"}],"surface_finish":[{"feat_id":"f"},{"feat_id":"g","sf_id":"SF_01"}]}
         self.assertEqual([k for _,k,_ in _records(plan)],["DATUM_A","SF_f","SF_01"])
+
+    def test_iso_size_modifier_tokens_and_compound_datum_member_modifiers(self):
+        self.assertEqual(_size_modifier_tokens({"modifier": "E", "size_modifiers": ["E", "SA", "UF", "F"]}),
+                         ["Ⓔ", "(SA)", "UF", "Ⓕ"])
+        self.assertEqual(_resolve_datum_member_modifiers({"label": "A-B", "modifier": "M"}), ["M", "M"])
+        self.assertEqual(_resolve_datum_member_modifiers(
+            {"label": "A-B", "modifier": "NONE", "member_modifiers": ["M", "NONE"]}), ["M", "NONE"])
+        with self.assertRaises(VerificationError):
+            _resolve_datum_member_modifiers({"label": "A-B", "modifier": "NONE", "member_modifiers": ["M"]})
 
 
 if __name__ == "__main__":
