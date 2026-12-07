@@ -1,0 +1,48 @@
+name: NXDraw Offline Validation & Unit Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.8", "3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run all offline unit tests
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Validate all golden examples (Layout + Stage 3 Gatekeeper)
+        run: |
+          python - <<'EOF'
+          import glob, json, os, sys
+          sys.path.insert(0, "skills/nx-iso-drafting/scripts")
+          from layout_and_scale import compute_optimal_a3_scale_and_layout, load_profile
+          from validate_plan import PlanValidator
+          profile = load_profile("skills/nx-iso-drafting/config/drafting_profile.json")
+          examples = sorted(glob.glob("skills/nx-iso-drafting/examples/*"))
+          assert len(examples) >= 7, f"Expected >=7 golden examples, found {len(examples)}"
+          for d in examples:
+              if not os.path.isdir(d):
+                  continue
+              with open(os.path.join(d, "input_context.json"), encoding="utf-8") as fp:
+                  ctx = json.load(fp)
+              with open(os.path.join(d, "expected_plan.json"), encoding="utf-8") as fp:
+                  plan = json.load(fp)
+              layout = compute_optimal_a3_scale_and_layout(plan, ctx, profile)
+              plan["sheet_scale"] = layout["sheet_scale"]
+              plan["sheet_layout"] = {k: layout[k] for k in ("computed_by", "fill_ratio", "view_placements")}
+              issues = PlanValidator(plan, ctx, profile).run()
+              errors = [i.to_dict() for i in issues if i.severity == "ERROR"]
+              assert not errors, f"{os.path.basename(d)} failed validation: {errors}"
+              print(f"PASS {os.path.basename(d)}: scale={layout['sheet_scale']}, fill={layout['fill_ratio']}")
+          EOF

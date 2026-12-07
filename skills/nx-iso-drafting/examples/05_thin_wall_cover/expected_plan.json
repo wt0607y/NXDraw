@@ -1,0 +1,251 @@
+{
+  "part_name": "Thin_Wall_End_Cap",
+  "part_category": "End_Cap",
+  "master_model_mode": true,
+  "template_kind": "A3_PART_58",
+  "sheet_size": "A3",
+  "standard": "ISO 8015 / ISO 1101 / ISO 2692 / ISO 5458 / ISO 10579-NR / ISO 14405-1 / ISO 22081:2021",
+  "projection_method": "ISO_FIRST_ANGLE",
+  "general_tolerance": {
+    "standard": "ISO 22081:2021",
+    "general_profile_mm": 0.2,
+    "general_size_tol_mm": 0.15,
+    "profile_datums": ["A", "B"]
+  },
+  "sheet_scale": "1:1",
+  "views": [
+    {
+      "view_id": "V_FRONT",
+      "type": "Front",
+      "projection_direction": [0, 0, 1],
+      "parent_view_id": null,
+      "section_through_feat_id": null,
+      "local_scale": null,
+      "purpose": "主视图展示 6xM5 孔系 PCD Ø110 TED 与 0M+CZ 位置度"
+    },
+    {
+      "view_id": "V_SECTION",
+      "type": "Section",
+      "projection_direction": [1, 0, 0],
+      "parent_view_id": "V_FRONT",
+      "section_through_feat_id": "F_02",
+      "section_letter": "A",
+      "local_scale": null,
+      "purpose": "全剖视图展示非刚性薄壁止口 (SA)(F)、自由态圆度 F 与外罩 UZ 不等分布轮廓度"
+    }
+  ],
+  "datums": [
+    {
+      "datum_label": "A",
+      "feat_id": "F_01",
+      "attach_target": "SURFACE_EDGE",
+      "dof_constrained": ["Tz", "Rx", "Ry"],
+      "view_id": "V_SECTION",
+      "reason": "6xM5 螺栓压紧贴合面，作约束态第一基准 A"
+    },
+    {
+      "datum_label": "B",
+      "feat_id": "F_02",
+      "attach_target": "DIM_LINE_ALIGNED",
+      "dimension_id": "D_01",
+      "dof_constrained": ["Tx", "Ty"],
+      "view_id": "V_SECTION",
+      "reason": "薄壁外止口（L/D=0.05 属短轴，仅作次基准 B 定心）"
+    }
+  ],
+  "dimensions": [
+    {
+      "dim_id": "D_01",
+      "feat_id": "F_02",
+      "dim_type": "Diameter",
+      "nominal": 98.0,
+      "upper_tol": 0.0,
+      "lower_tol": -0.054,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "size_modifiers": ["SA", "F"],
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_SECTION",
+      "quadrant_hint": "Right",
+      "note": "薄壁外止口自由态平均直径 Ø98 0/-0.054 (SA) Ⓕ（ISO 14405-1 + ISO 10579-NR）"
+    },
+    {
+      "dim_id": "D_02",
+      "feat_id": "F_02",
+      "dim_type": "Depth",
+      "nominal": 5.0,
+      "upper_tol": 0.0,
+      "lower_tol": -0.1,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_SECTION",
+      "quadrant_hint": "Top",
+      "note": "止口深度 5mm"
+    },
+    {
+      "dim_id": "D_03",
+      "feat_id": "F_03",
+      "dim_type": "Diameter",
+      "nominal": 5.2,
+      "upper_tol": 0.4,
+      "lower_tol": 0.0,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "count_prefix": 6,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Radial",
+      "note": "6xM5 通孔 0M 方案：MMVS=5.2mm（相对 M5 螺钉 Ø5.0 留 0.2mm 间隙），带宽 0.4mm"
+    },
+    {
+      "dim_id": "D_04",
+      "feat_id": "F_03",
+      "dim_type": "PCD",
+      "nominal": 110.0,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": true,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Radial",
+      "note": "6xM5 理论正确分度圆 Ø110"
+    },
+    {
+      "dim_id": "D_05",
+      "feat_id": "F_05",
+      "dim_type": "OverallEnvelope",
+      "nominal": 120.0,
+      "upper_tol": 0.15,
+      "lower_tol": -0.15,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": true,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Top",
+      "note": "端盖最大外径 Ø120mm"
+    },
+    {
+      "dim_id": "D_06",
+      "feat_id": "F_05",
+      "dim_type": "OverallEnvelope",
+      "nominal": 18.0,
+      "upper_tol": 0.15,
+      "lower_tol": -0.15,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": true,
+      "view_id": "V_SECTION",
+      "quadrant_hint": "Bottom",
+      "note": "端盖总高 18mm"
+    },
+    {
+      "dim_id": "D_07",
+      "feat_id": "F_04",
+      "reference_feat_id": "F_01",
+      "dim_type": "Linear",
+      "nominal": 12.0,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": true,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_SECTION",
+      "quadrant_hint": "Left",
+      "note": "外罩轮廓面相对基准 A 的理论正确高度 [12]（配 UZ 面轮廓度）"
+    }
+  ],
+  "gdt_frames": [
+    {
+      "gdt_id": "G_01",
+      "feat_id": "F_01",
+      "symbol": "Flatness",
+      "attach_target": "SURFACE_OR_EDGE",
+      "diameter_zone": false,
+      "tolerance_value": 0.05,
+      "zone_modifier": "NONE",
+      "combined_zone": false,
+      "projected_zone_height_mm": null,
+      "datums": [],
+      "view_id": "V_SECTION",
+      "mmvs_check": "约束态主基准面 A 平面度 0.05mm"
+    },
+    {
+      "gdt_id": "G_02",
+      "feat_id": "F_02",
+      "symbol": "Circularity",
+      "attach_target": "SURFACE_OR_EDGE",
+      "diameter_zone": false,
+      "tolerance_value": 0.15,
+      "zone_modifier": "NONE",
+      "combined_zone": false,
+      "free_state": true,
+      "projected_zone_height_mm": null,
+      "datums": [],
+      "view_id": "V_SECTION",
+      "mmvs_check": "薄壁件自由态圆度 0.15 Ⓕ（允许大于尺寸公差带，装配螺栓压紧后恢复圆度）"
+    },
+    {
+      "gdt_id": "G_03",
+      "feat_id": "F_03",
+      "symbol": "Position",
+      "attach_target": "DIMENSION_LINE",
+      "dimension_id": "D_03",
+      "diameter_zone": true,
+      "tolerance_value": 0.0,
+      "zone_modifier": "M",
+      "combined_zone": true,
+      "projected_zone_height_mm": null,
+      "datums": [
+        { "label": "A", "modifier": "NONE" },
+        { "label": "B", "modifier": "M" }
+      ],
+      "related_ted_dim_ids": ["D_04"],
+      "view_id": "V_FRONT",
+      "mmvs_check": "MMVS = 5.2 - 0 = 5.2 > 5.0 (M5); LMC = 5.6, 最劣壁厚 = 5.0 - (5.6+0.4)/2 = 2.0mm >= 1.5mm; Rz 未锁须加 CZ"
+    },
+    {
+      "gdt_id": "G_04",
+      "feat_id": "F_04",
+      "symbol": "ProfileSurface",
+      "attach_target": "SURFACE_OR_EDGE",
+      "diameter_zone": false,
+      "tolerance_value": 0.2,
+      "zone_modifier": "NONE",
+      "combined_zone": false,
+      "unequal_zone_offset_mm": -0.05,
+      "all_around": true,
+      "projected_zone_height_mm": null,
+      "datums": [
+        { "label": "A", "modifier": "NONE" },
+        { "label": "B", "modifier": "NONE" }
+      ],
+      "related_ted_dim_ids": ["D_07"],
+      "view_id": "V_SECTION",
+      "mmvs_check": "外罩防水曲面全周不等分布轮廓度 0.2 UZ -0.05（偏实体内部，防与相邻外壳干涉）"
+    }
+  ],
+  "surface_finish": [
+    { "sf_id": "SF_01", "feat_id": "F_01", "view_id": "V_SECTION", "ra_um": 3.2, "process_note": "贴合面精铣" }
+  ],
+  "general_notes": [
+    "1. 非刚性零件按 ISO 10579-NR 执行：除标注 Ⓕ 的自由态要求外，其余几何公差均在 6xM5 螺栓以 4 N·m 均布压紧于基准面 A 的约束状态下检验。",
+    "2. 未注尺寸与几何公差按 ISO 22081:2021 执行：未注面轮廓度 ⌓ 0.2 | A | B，未注线性尺寸 ±0.15 mm；独立原则按 ISO 8015。",
+    "3. 表面处理：黑色阳极氧化，膜厚 10~15 µm，图面尺寸为氧化后最终尺寸；未注锐边倒钝 C0.3。"
+  ]
+}

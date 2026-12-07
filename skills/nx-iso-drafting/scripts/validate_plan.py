@@ -27,12 +27,15 @@ from job_files import same_file, write_json
 from drafting_rules import (CYLINDRICAL_SURFACE_CONTROLS, DATUM_ATTACH, datum_attach,
                             datum_dimension_candidates, datum_geometry, frame_attachment, is_locating)
 
-VALID_VIEW_TYPES = set(["Front", "Top", "Side", "Section", "HalfSection", "Detail", "Isometric"])
+VALID_VIEW_TYPES = set([
+    "Front", "Top", "Side", "Section", "HalfSection",
+    "SteppedSection", "RevolvedSection", "Detail", "Auxiliary", "Isometric"
+])
 VALID_ATTACH_TARGETS = set(["DIMENSION_LINE", "EXT_LINE_OFFSET", "SURFACE_OR_EDGE"])
 VALID_TEMPLATE_KINDS = set(["A3_PART_58", "A3_ASM_58"])
 VALID_DIM_TYPES = set([
     "Diameter", "Linear", "PCD", "Angle", "CoordX", "CoordY",
-    "Thread", "Width", "Depth", "Radius", "OverallEnvelope"
+    "Thread", "Width", "Depth", "Radius", "Chamfer", "OverallEnvelope"
 ])
 VALID_DIM_MODIFIERS = set(["NONE", "E"])
 VALID_SIZE_MODIFIERS = set([
@@ -64,7 +67,10 @@ LOCATING_DIM_TYPES = set(["PCD", "Angle", "CoordX", "CoordY", "Linear"])
 SIZE_DIM_TYPES = set(["Diameter", "Width"])
 
 NON_FOS_GEOM_TYPES = set(["PlanarFace", "FreeformSurface", "ConicalFace"])
-CYLINDRICAL_GEOM_TYPES = set(["CylindricalFace", "HolePattern", "CounterborePattern", "ThreadedHolePattern"])
+CYLINDRICAL_GEOM_TYPES = set([
+    "CylindricalFace", "HolePattern", "CounterborePattern",
+    "CountersunkHolePattern", "ThreadedHolePattern"
+])
 EXTERNAL_GEOM_TYPES = set(["Shaft", "Boss", "Spigot_Male", "ExternalCylinder", "Pin"])
 
 REDLINE_NO_M_ROLES = set([
@@ -75,7 +81,7 @@ REDLINE_NO_M_ROLES = set([
 ENVELOPE_REQUIRED_ROLES = set([
     "Bearing_Bore", "Bearing_Shaft", "Dowel_Press", "Press_Dowel", "Precision_Spigot"
 ])
-CLEARANCE_HOLE_ROLES = set(["Bolt_Clearance", "Bolt_Circle", "Clearance_Hole", "Counterbore"])
+CLEARANCE_HOLE_ROLES = set(["Bolt_Clearance", "Bolt_Circle", "Clearance_Hole", "Counterbore", "Countersunk_Hole"])
 THREADED_ROLES = set(["Threaded_Hole", "Tapped_Hole"])
 
 ROUGHNESS_MAX_BY_ROLE = {
@@ -488,16 +494,21 @@ class PlanValidator(object):
         for vid, view in self.views_by_id.items():
             parent = view.get("parent_view_id")
             kind = view["type"]
-            if kind in ("Section", "HalfSection", "Detail") or parent:
+            if kind in ("Section", "HalfSection", "SteppedSection", "RevolvedSection", "Detail") or parent:
                 if parent not in self.views_by_id:
                     self.add_error("MISSING_PARENT_VIEW", vid, "No valid parent for this view.", "Choose an existing view.")
                 else:
                     parents[vid] = parent
             if not any(view["projection_direction"]):
                 self.add_error("ZERO_VIEW_DIRECTION", vid, "Projection vector has zero length.", "Supply a direction.")
-            for view_type, key in (("Section", "section_through_feat_id"), ("HalfSection", "section_through_feat_id"), ("Detail", "detail_center_feat_id")):
-                if kind == view_type and view.get(key) not in self.features_by_id:
-                    self.add_error("MISSING_VIEW_FEATURE", vid, "Missing geometric target: " + key, "Choose an extracted feature.")
+            if kind in ("Section", "HalfSection", "SteppedSection", "RevolvedSection"):
+                sec_fids = list(view.get("section_through_feat_ids") or [])
+                if not sec_fids and view.get("section_through_feat_id"):
+                    sec_fids = [view.get("section_through_feat_id")]
+                if not sec_fids or any(sf not in self.features_by_id for sf in sec_fids):
+                    self.add_error("MISSING_VIEW_FEATURE", vid, "Missing geometric target: section_through_feat_id(s)", "Choose extracted feature(s).")
+            if kind == "Detail" and view.get("detail_center_feat_id") not in self.features_by_id:
+                self.add_error("MISSING_VIEW_FEATURE", vid, "Missing geometric target: detail_center_feat_id", "Choose an extracted feature.")
             if kind == "Detail" and (not view.get("detail_radius_mm") or not view.get("local_scale")):
                 self.add_error("INCOMPLETE_DETAIL", vid, "Detail needs a radius in model mm and a local scale.", "Specify the detail extent and scale.")
         for vid in parents:
@@ -514,7 +525,9 @@ class PlanValidator(object):
                 self.add_error("INCOMPLETE_LAYOUT", "SHEET", "Layout view IDs differ from plan.", "Run layout again.")
             sheet = self.profile["sheet_a3_mm"]
             occupied = {}
-            obstacles = [Rect2D(**sheet[k]) for k in ("title_block_obstacle", "general_notes_zone")]
+            first_sheet_id = pages[0][0] if pages else None
+            tb_rect = Rect2D(**sheet["title_block_obstacle"])
+            notes_rect = Rect2D(**sheet["general_notes_zone"])
             for vid, entry in placements.items():
                 if len(pages) > 1 and isinstance(entry, dict) and entry.get("sheet_id") != self.views_by_id.get(vid, {}).get("sheet_id"):
                     self.add_error("WRONG_SHEET_PLACEMENT", vid, "Layout and plan assign different sheets.", "Recompute multi-sheet layout.")
@@ -537,14 +550,31 @@ class PlanValidator(object):
                     continue
                 geom, outer = rectangles
                 sid = self.views_by_id.get(vid, {}).get("sheet_id")
+                sheet_obstacles = [tb_rect, notes_rect] if (not pages or sid == first_sheet_id) else [tb_rect]
                 others = occupied.setdefault(sid, [])
                 if (max(abs(a-b) for a,b in zip(center, geom.center)) > 0.02 or
                         geom.xmin < outer.xmin or geom.xmax > outer.xmax or geom.ymin < outer.ymin or geom.ymax > outer.ymax or
                         outer.xmin < sheet["margin_left"] or outer.ymin < sheet["margin_bottom"] or
                         outer.xmax > sheet["width"] - sheet["margin_right"] or outer.ymax > sheet["height"] - sheet["margin_top"] or
-                        any(outer.intersects(r) for r in obstacles + others)):
+                        any(outer.intersects(r) for r in sheet_obstacles + others)):
                     self.add_error("LAYOUT_COLLISION", vid, "View placement conflicts with its sheet geometry, borders, or reserved space.", "Recompute the sheet layout.")
                 others.append(outer)
+        for dt in self.plan.get("datum_targets", []):
+            tid = str(dt.get("target_id", ""))
+            if dt.get("view_id") not in self.views_by_id:
+                self.add_error("UNKNOWN_VIEW_REF", tid, "Datum target references unknown view.", "Use an existing view_id.")
+            if dt.get("feat_id") not in self.features_by_id:
+                self.add_error("UNKNOWN_FEATURE_REF", tid, "Datum target references unknown feature.", "Use an extracted feat_id.")
+            if dt.get("datum_label") not in self.datums_by_label:
+                self.add_error("UNKNOWN_DATUM_REF", tid, "Datum target references undefined datum.", "Define datum in datums[].")
+        seen_balloons = set()
+        for bl in self.plan.get("balloons", []):
+            bno = bl.get("item_no")
+            if bno in seen_balloons:
+                self.add_error("DUPLICATE_BALLOON_NO", "BALLOON_{0}".format(bno), "Duplicate assembly balloon item_no.", "Assign unique item_no per component.")
+            seen_balloons.add(bno)
+            if bl.get("view_id") not in self.views_by_id:
+                self.add_error("UNKNOWN_VIEW_REF", "BALLOON_{0}".format(bno), "Balloon references unknown view.", "Use an existing view_id.")
         for ref in self.plan["general_tolerance"].get("profile_datums", []):
             if any(label not in self.datums_by_label for label in ref.split("-")):
                 self.add_error("UNKNOWN_PROFILE_DATUM", ref, "Unknown general profile datum.", "Define or correct the datum.")
@@ -781,6 +811,47 @@ class PlanValidator(object):
                             visited.add(nxt)
                             parent[nxt] = (node, did)
                             stack.append(nxt)
+        # Also detect closed axial/envelope chains where non-reference step Linear/Depth dims
+        # in the same view & axis bucket (or same quadrant side) sum to a non-reference OverallEnvelope dim.
+        env_by_bucket = {}  # type: Dict[Any, List[Dict[str, Any]]]
+        steps_by_bucket = {}  # type: Dict[Any, List[Dict[str, Any]]]
+        for dim in self.plan.get("dimensions", []):
+            if dim.get("is_ted", False) or dim.get("is_reference", False):
+                continue
+            dtype = dim.get("dim_type")
+            nom = dim.get("nominal")
+            if not isinstance(nom, (int, float)) or float(nom) <= 0.0:
+                continue
+            vid = dim.get("view_id")
+            quad = dim.get("quadrant_hint")
+            axis_bucket = "H" if quad in ("Top", "Bottom") else ("V" if quad in ("Left", "Right") else None)
+            if not axis_bucket:
+                continue
+            keys = [(vid, axis_bucket), (vid, quad)]
+            for bkey in keys:
+                if dtype == "OverallEnvelope" or dim.get("is_envelope", False):
+                    env_by_bucket.setdefault(bkey, []).append(dim)
+                elif dtype in ("Linear", "Depth"):
+                    steps_by_bucket.setdefault(bkey, []).append(dim)
+        for bkey, envs in env_by_bucket.items():
+            steps = steps_by_bucket.get(bkey, [])
+            if len(steps) < 2:
+                continue
+            step_sum = sum(float(s["nominal"]) for s in steps)
+            for env in envs:
+                env_val = float(env["nominal"])
+                if abs(step_sum - env_val) <= 1e-3:
+                    did = str(env.get("dim_id"))
+                    sig = "ENVSUM:{0}:{1}".format(bkey[0], did)
+                    if sig not in reported:
+                        reported.add(sig)
+                        self.add_error(
+                            "CLOSED_DIMENSION_CHAIN", did,
+                            "Closed axial/envelope chain in {0}: non-reference steps ({1}) sum to overall '{2}' ({3:g} mm).".format(
+                                bkey[0], ", ".join(str(s.get("dim_id")) for s in steps), did, env_val
+                            ),
+                            "Leave one non-critical step undimensioned or mark the closing overall dimension as is_reference=true."
+                        )
 
     def _check_gdt_frames(self) -> None:
         dimensions = self.plan.get("dimensions", [])
@@ -976,7 +1047,7 @@ class PlanValidator(object):
         feat: Optional[Dict[str, Any]], datum_refs: List[Dict[str, Any]],
         separate_zone: bool = False
     ) -> None:
-        if symbol != "Position" or not feat:
+        if symbol not in ("Position", "ProfileSurface") or not feat:
             return
         count = feat.get("count")
         if not isinstance(count, int) or count < 2:
@@ -991,12 +1062,12 @@ class PlanValidator(object):
                 if d_obj:
                     for dof in d_obj.get("dof_constrained", []):
                         constrained_dofs.add(str(dof))
-        # If pattern is not fully locked (e.g. Rz unconstrained), ISO 5458 requires CZ!
+        # If pattern/coplanar surface group is not fully locked (<6 DOF), ISO 5458/1101 requires CZ!
         if len(constrained_dofs) < 6 and not combined_zone:
             self.add_error(
                 "ISO_5458_MISSING_CZ", gid,
-                "Multi-feature pattern {0} ({1}x) with partial datum lock ({2}/6 DOF) requires 'CZ' per ISO 5458:2018.".format(
-                    fid, count, len(constrained_dofs)
+                "Multi-feature group {0} ({1}x, {2}) with partial datum lock ({3}/6 DOF) requires 'CZ' per ISO 5458/1101.".format(
+                    fid, count, symbol, len(constrained_dofs)
                 ),
                 "Set combined_zone=true (CZ) or add a tertiary clocking datum C locking the remaining DOF."
             )
@@ -1181,7 +1252,10 @@ class PlanValidator(object):
                     self.add_error("MMVS_ASSEMBLY_INTERFERENCE", gid, "MMVS {0:.3f} <= fastener {1:.3f}.".format(mmvs, fastener_d), "Increase hole MMC.")
                 elif clearance < MIN_CLEARANCE_WARN_MM - 1e-9 and roles.intersection(CLEARANCE_HOLE_ROLES):
                     self.add_warning("MMVS_TIGHT_CLEARANCE", gid, "Tight clearance {0:.3f} mm.".format(clearance), "Verify 0.1~0.3 mm margin.")
-            if gdt.get("symbol") == "Position" and gdt.get("diameter_zone"):
+            if gdt.get("symbol") == "Position" and (
+                gdt.get("diameter_zone")
+                or (feat.get("type") in NON_CYLINDRICAL_FOS_TYPES and feat.get("wall_evidence"))
+            ):
                 self._check_wall(gid, did, feat, gdt, mmc, lmc, tol_val)
         else:
             mmc = nom_f + float(upper)

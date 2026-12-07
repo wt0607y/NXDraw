@@ -111,7 +111,9 @@ def bind_title(part, component, template_cells, context):
     if context.get("part_path") and not same_file(context["part_path"], master.FullPath):
         raise ValueError("The title source is not the requested master component")
     values = _values(master)
-    missing = [key for key in TITLE_KEYS if not _value(key, values)]
+    is_asm = bool(context.get("is_assembly_drawing"))
+    required_keys = ("DB_PART_NAME", "DB_PART_NO") if is_asm else tuple(TITLE_KEYS)
+    missing = [key for key in required_keys if not _value(key, values)]
     if missing:
         raise ValueError("Missing master attributes for the 58 title block: " + ", ".join(missing))
     if _shape(template_cells) != _shape(title_cells(part)):
@@ -160,15 +162,17 @@ def check_title(part, baseline, context, plan):
         raise ValueError("A reopened 58 title cell lost its position, formula or text")
     children = part.ComponentAssembly.RootComponent.GetChildren()
     master_path = context.get("part_path")
+    is_asm = bool(context.get("is_assembly_drawing")) or plan.get("template_kind") == "A3_ASM_58"
+    allowed_refs = ("MODEL", "ENTIRE PART") if is_asm else ("MODEL",)
     sources = [
         c
         for c in children
         if c.Prototype
-        and c.ReferenceSet.upper() == "MODEL"
+        and c.ReferenceSet.upper() in allowed_refs
         and (not master_path or same_file(c.Prototype.FullPath, master_path))
     ]
     if len(sources) != 1:
-        raise ValueError("Cannot identify a unique MODEL component for the title")
+        raise ValueError("Cannot identify a unique {} component for the title".format("/".join(allowed_refs)))
     component = sources[0]
     values = _values(component.Prototype)
     observed = {}

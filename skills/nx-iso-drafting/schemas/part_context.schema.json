@@ -96,10 +96,13 @@
             "type": "string",
             "enum": [
               "PlanarFace", "CylindricalFace", "HolePattern", "CounterborePattern",
-              "ThreadedHolePattern", "Slot", "Groove", "ConicalFace", "FreeformSurface",
-              "OverallEnvelope"
+              "CountersunkHolePattern", "ThreadedHolePattern", "Slot", "Groove",
+              "ConicalFace", "FreeformSurface", "OverallEnvelope"
             ]
           },
+          "surface_subtype": { "type": ["string", "null"] },
+          "radius_mm": { "type": ["number", "null"] },
+          "half_angle_deg": { "type": ["number", "null"] },
           "is_internal": { "type": ["boolean", "null"] },
           "diameter_mm": { "type": ["number", "null"] },
           "counterbore_diameter_mm": { "type": ["number", "null"] },

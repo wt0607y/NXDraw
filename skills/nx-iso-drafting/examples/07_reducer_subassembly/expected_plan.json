@@ -1,0 +1,184 @@
+{
+  "part_name": "Harmonic_Joint_Subassembly",
+  "part_category": "Assembly",
+  "master_model_mode": true,
+  "template_kind": "A3_ASM_58",
+  "sheet_size": "A3",
+  "standard": "ISO 8015 / ISO 1101 / ISO 286 / ISO 22081:2021",
+  "projection_method": "ISO_FIRST_ANGLE",
+  "general_tolerance": {
+    "standard": "ISO 22081:2021",
+    "general_profile_mm": 0.3,
+    "general_size_tol_mm": 0.2,
+    "profile_datums": ["A"]
+  },
+  "sheet_scale": "1:1",
+  "views": [
+    {
+      "view_id": "V_FRONT",
+      "type": "Front",
+      "projection_direction": [0, 0, 1],
+      "parent_view_id": null,
+      "section_through_feat_id": null,
+      "local_scale": null,
+      "purpose": "装配端面视图展示输出法兰接口、球标序号 1~5 与安装外径"
+    },
+    {
+      "view_id": "V_SECTION",
+      "type": "Section",
+      "projection_direction": [1, 0, 0],
+      "parent_view_id": "V_FRONT",
+      "section_through_feat_id": "F_02",
+      "section_letter": "A",
+      "local_scale": null,
+      "purpose": "全剖装配视图展示谐波减速器、交叉滚子轴承 Ø62 H7/k6 配合关系与装配总高"
+    }
+  ],
+  "datums": [
+    {
+      "datum_label": "A",
+      "feat_id": "F_01",
+      "attach_target": "SURFACE_EDGE",
+      "dof_constrained": ["Tz", "Rx", "Ry"],
+      "view_id": "V_SECTION",
+      "reason": "装配模组整机安装接口基面 A"
+    }
+  ],
+  "dimensions": [
+    {
+      "dim_id": "D_01",
+      "feat_id": "F_02",
+      "dim_type": "Diameter",
+      "nominal": 62.0,
+      "upper_tol": 0.03,
+      "lower_tol": 0.0,
+      "iso_fit_code": "H7",
+      "modifier": "E",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_SECTION",
+      "quadrant_hint": "Right",
+      "note": "装配配合代号 Ø62 H7/k6（壳体 H7 孔与轴承外圈配合）"
+    },
+    {
+      "dim_id": "D_02",
+      "feat_id": "F_03",
+      "dim_type": "Diameter",
+      "nominal": 80.0,
+      "upper_tol": 0.0,
+      "lower_tol": -0.03,
+      "iso_fit_code": "h7",
+      "modifier": "E",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_SECTION",
+      "quadrant_hint": "Left",
+      "note": "输出法兰整机装配接口外止口 Ø80 h7 E"
+    },
+    {
+      "dim_id": "D_03",
+      "feat_id": "F_04",
+      "dim_type": "OverallEnvelope",
+      "nominal": 110.0,
+      "upper_tol": 0.2,
+      "lower_tol": -0.2,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": true,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Top",
+      "note": "模组最大外径 Ø110mm"
+    },
+    {
+      "dim_id": "D_04",
+      "feat_id": "F_04",
+      "dim_type": "OverallEnvelope",
+      "nominal": 65.0,
+      "upper_tol": 0.2,
+      "lower_tol": -0.2,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": true,
+      "view_id": "V_SECTION",
+      "quadrant_hint": "Bottom",
+      "note": "模组装配总高 65mm"
+    },
+    {
+      "dim_id": "D_05",
+      "feat_id": "F_02",
+      "dim_type": "Depth",
+      "nominal": 14.0,
+      "upper_tol": 0.1,
+      "lower_tol": 0.0,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_SECTION",
+      "quadrant_hint": "Top",
+      "note": "轴承座配合深度 14mm"
+    },
+    {
+      "dim_id": "D_06",
+      "feat_id": "F_03",
+      "dim_type": "Depth",
+      "nominal": 6.0,
+      "upper_tol": 0.0,
+      "lower_tol": -0.1,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_SECTION",
+      "quadrant_hint": "Top",
+      "note": "输出法兰整机定位止口伸出高度 6mm"
+    }
+  ],
+  "gdt_frames": [
+    {
+      "gdt_id": "G_01",
+      "feat_id": "F_03",
+      "symbol": "Runout",
+      "attach_target": "SURFACE_OR_EDGE",
+      "diameter_zone": false,
+      "tolerance_value": 0.03,
+      "zone_modifier": "NONE",
+      "combined_zone": false,
+      "projected_zone_height_mm": null,
+      "datums": [
+        { "label": "A", "modifier": "NONE" }
+      ],
+      "view_id": "V_SECTION",
+      "mmvs_check": "装配后输出法兰止口回转径向圆跳动 <= 0.03mm"
+    }
+  ],
+  "balloons": [
+    { "item_no": 1, "component_name": "Joint_Housing_Main", "quantity": 1, "part_no": "HJ-01", "material": "7075-T6", "view_id": "V_SECTION" },
+    { "item_no": 2, "component_name": "Harmonic_Drive_SHG17", "quantity": 1, "part_no": "SHG-17-100", "material": "外购件", "view_id": "V_SECTION" },
+    { "item_no": 3, "component_name": "Crossed_Roller_Bearing_RB4010", "quantity": 1, "part_no": "RB4010", "material": "外购件", "view_id": "V_SECTION", "fit_callout": "Ø62 H7/k6" },
+    { "item_no": 4, "component_name": "Output_Flange_Cover", "quantity": 1, "part_no": "HJ-04", "material": "7075-T6", "view_id": "V_FRONT" },
+    { "item_no": 5, "component_name": "ISO4762_M4x16_12.9", "quantity": 8, "part_no": "ISO 4762 M4x16", "material": "12.9级合金钢", "view_id": "V_FRONT" }
+  ],
+  "parts_list": {
+    "enabled": true,
+    "anchor": "AboveTitleBlock"
+  },
+  "surface_finish": [
+    { "sf_id": "SF_01", "feat_id": "F_01", "view_id": "V_SECTION", "ra_um": 3.2, "process_note": "整机安装基面" },
+    { "sf_id": "SF_02", "feat_id": "F_02", "view_id": "V_SECTION", "ra_um": 1.6, "process_note": "轴承配合面" }
+  ],
+  "general_notes": [
+    "1. 装配前全部零件清洗吹干，轴承及谐波减速器内腔涂覆专用润滑脂（填充量 35%~45%）。",
+    "2. 序号 5（8xM4 12.9 级螺钉）涂乐泰 243 螺纹锁固胶，按对角顺序分两步拧紧至 4.2 N·m 并点漆防松标记。",
+    "3. 装配后空载手动盘车顺畅无卡滞，输出法兰端面与止口回转跳动 <= 0.03 mm，回程间隙 <= 1 arcmin。",
+    "4. 未注装配接口尺寸与几何公差按 ISO 22081:2021 执行：未注面轮廓度 ⌓ 0.3 | A，未注线性尺寸 ±0.2 mm。"
+  ]
+}

@@ -104,7 +104,8 @@ def try_layout_views_on_a3(
     views: List[Dict[str, Any]],
     bbox_xyz: List[float],
     scale_factor: float,
-    profile: Dict[str, Any]
+    profile: Dict[str, Any],
+    reserve_notes: bool = True
 ) -> Optional[Dict[str, Any]]:
     """
     Attempt to lay out main/section/top/side/detail/isometric views inside A3 usable border
@@ -121,9 +122,10 @@ def try_layout_views_on_a3(
     tb = sheet["title_block_obstacle"]
     nz = sheet["general_notes_zone"]
     obstacles = [
-        Rect2D(tb["xmin"], tb["ymin"], tb["xmax"], tb["ymax"]).inflated(4.0),
-        Rect2D(nz["xmin"], nz["ymin"], nz["xmax"], nz["ymax"]).inflated(3.0)
+        Rect2D(tb["xmin"], tb["ymin"], tb["xmax"], tb["ymax"]).inflated(4.0)
     ]
+    if reserve_notes:
+        obstacles.append(Rect2D(nz["xmin"], nz["ymin"], nz["xmax"], nz["ymax"]).inflated(3.0))
 
     ann_pad = float(scales_cfg["view_annotation_margin_mm"])
     gap = float(scales_cfg["inter_view_gap_mm"])
@@ -141,8 +143,11 @@ def try_layout_views_on_a3(
             parent = view.get("parent_view_id") or front["view_id"]
             if parent not in positions:
                 continue
-            if view["type"] in ("Side", "Top"):
-                step_x, step_y = first_angle_offset(view_index[parent]["projection_direction"], view["projection_direction"])
+            if view["type"] in ("Side", "Top", "Section", "HalfSection", "SteppedSection", "RevolvedSection", "Auxiliary"):
+                try:
+                    step_x, step_y = first_angle_offset(view_index[parent]["projection_direction"], view["projection_direction"])
+                except ValueError:
+                    step_x, step_y = 1, 0
             else:
                 step_x, step_y = 1, 0
             x, y = positions[parent]
@@ -224,19 +229,24 @@ def try_layout_views_on_a3(
                 break
 
         if ok:
-            # Place auxiliary views (Detail / Isometric) cleanly in upper-right or lower-left open quadrants
-            aux_candidates = [
-                (usable.xmax - 68.0, usable.ymax - 65.0),
-                (usable.xmax - 80.0, usable.ymax - 78.0),
-                (usable.xmin + 65.0, usable.ymin + 55.0),
-                (usable.xmin + 145.0, usable.ymin + 55.0),
-                (usable.xmax - 125.0, usable.ymax - 55.0)
-            ]
+            # Place auxiliary views (Detail / Isometric) cleanly in open sheet quadrants
             for av in aux_views:
                 aw, ah = scaled_wh(av)
+                pad_aux = 8.0
+                aux_candidates = [
+                    (usable.xmax - aw / 2.0 - pad_aux, usable.ymax - ah / 2.0 - pad_aux),
+                    (usable.xmax - 68.0, usable.ymax - 65.0),
+                    (usable.xmax - 80.0, usable.ymax - 78.0),
+                    (usable.xmin + aw / 2.0 + pad_aux, usable.ymin + ah / 2.0 + pad_aux),
+                    (usable.xmin + 65.0, usable.ymin + 55.0),
+                    (usable.xmin + 145.0, usable.ymin + 55.0),
+                    (usable.xmax - 125.0, usable.ymax - 55.0),
+                    (usable.xmin + aw / 2.0 + pad_aux, usable.ymax - ah / 2.0 - pad_aux),
+                    (usable.xmax - aw / 2.0 - pad_aux, usable.ymin + (tb["ymax"] - usable.ymin) + ah / 2.0 + pad_aux + 6.0),
+                ]
                 placed_aux = False
                 for acx, acy in aux_candidates:
-                    if register_view(av, acx, acy, aw, ah, 8.0):
+                    if register_view(av, acx, acy, aw, ah, pad_aux):
                         placed_aux = True
                         break
                 if not placed_aux:
@@ -288,17 +298,26 @@ def compute_optimal_a3_scale_and_layout(
     groups = page_views(plan)
     prefer_primary = bool(scales_cfg.get("prefer_primary_when_utilization_close", True))
 
+    sheet_scale_overrides = {
+        s["sheet_id"]: s["sheet_scale"]
+        for s in plan.get("sheets", [])
+        if isinstance(s, dict) and s.get("sheet_id") and s.get("sheet_scale")
+    }
     feasible = []  # type: List[Tuple[str, float, bool, Dict[str, Any]]]
     for s_str in all_scales:
         _, _, factor = parse_scale(s_str)
         placements, fills = {}, []
-        for sid, views in groups:
-            res = try_layout_views_on_a3(views, bbox_xyz, factor, prof)
+        for page_idx, (sid, views) in enumerate(groups):
+            page_scale = sheet_scale_overrides.get(sid)
+            page_factor = parse_scale(page_scale)[2] if page_scale else factor
+            res = try_layout_views_on_a3(views, bbox_xyz, page_factor, prof, reserve_notes=(page_idx == 0))
             if res is None:
                 break
             for vid, placed in res["view_placements"].items():
                 if sid is not None:
                     placed["sheet_id"] = sid
+                if page_scale and placed.get("scale") is None:
+                    placed["scale"] = page_scale
                 placements[vid] = placed
             fills.append(res["fill_ratio"])
         else:

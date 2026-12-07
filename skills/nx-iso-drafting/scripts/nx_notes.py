@@ -15,6 +15,7 @@ _TOKENS = re.compile(
     re.S,
 )
 _SYMBOLS = {"±": "<$t>", "°": "<$s>", "Ø": "<o>", "∅": "<o>", "⌀": "<o>"}
+_SYMBOL_FONT_CHARS = frozenset("⌓ⒻⒺⓂⓁⓅⓇ⌖⊥∥⏥○⌭⌮⌒↗⌰∠◎⌯")
 
 
 def _plain(text):
@@ -28,7 +29,7 @@ def _encode(text, base, symbol, latin):
     runs = []
     current = base
     for c in text:
-        font = symbol if c == "⌓" else latin if ord(c) < 128 else base
+        font = symbol if c in _SYMBOL_FONT_CHARS else latin if ord(c) < 128 else base
         if font != current:
             runs.append("<F{}>".format(font))
             current = font
@@ -40,7 +41,7 @@ def _encode(text, base, symbol, latin):
 
 def _width(text):
     return sum(
-        1.0 if unicodedata.east_asian_width(c) in ("W", "F") or c == "⌓" else 0.38 if c.isspace() else 0.70
+        1.0 if unicodedata.east_asian_width(c) in ("W", "F") or c in _SYMBOL_FONT_CHARS else 0.38 if c.isspace() else 0.70
         for c in text
     )
 

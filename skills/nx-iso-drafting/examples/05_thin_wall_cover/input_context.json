@@ -1,0 +1,100 @@
+{
+  "nx_version": "2606",
+  "assembly_path": "Actuator_Housing_Asm.prt",
+  "part_name": "Thin_Wall_End_Cap",
+  "part_path": "Thin_Wall_End_Cap.prt",
+  "is_assembly_drawing": false,
+  "part_category": "End_Cap",
+  "material": "6061-T6",
+  "surface_treatment": "黑色阳极氧化，膜厚 10~15 um",
+  "process": "CNC_Milling_ThinWall",
+  "bounding_box_mm": [120.0, 120.0, 18.0],
+  "features": [
+    {
+      "feat_id": "F_01",
+      "type": "PlanarFace",
+      "is_internal": null,
+      "area_mm2": 4850.0,
+      "normal": [0.0, 0.0, 1.0],
+      "centroid_mm": [0.0, 0.0, 0.0],
+      "feature_name": "端盖安装贴合面",
+      "machining_priority": "B_Primary_Datum",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Touch",
+          "mating_part": "Actuator_Housing",
+          "role": "Main_Mounting_Face",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_02",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 98.0,
+      "depth_mm": 5.0,
+      "axis": [0.0, 0.0, 1.0],
+      "centroid_mm": [0.0, 0.0, 2.5],
+      "feature_name": "薄壁密封定位外止口",
+      "machining_priority": "B_Primary_Datum",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Actuator_Housing",
+          "role": "Spigot_Clearance",
+          "clearance_mm": 0.05
+        }
+      ]
+    },
+    {
+      "feat_id": "F_03",
+      "type": "HolePattern",
+      "is_internal": true,
+      "diameter_mm": 5.3,
+      "depth_mm": 6.0,
+      "is_through": true,
+      "count": 6,
+      "pcd_mm": 110.0,
+      "fastener_spec": "M5",
+      "min_edge_distance_mm": 5.0,
+      "wall_evidence": { "status": "measured", "method": "fixture_geometry", "min_wall_mm": 2.35, "nominal_diameter_mm": 5.3, "neighbor_holes": [] },
+      "axis": [0.0, 0.0, 1.0],
+      "centroid_mm": [0.0, 0.0, 3.0],
+      "feature_name": "6xM5 薄壁法兰通孔",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "GeometricProximity",
+          "type": "CoaxialCylinders",
+          "mating_part": "ISO4762_M5x12",
+          "role": "Bolt_Clearance",
+          "clearance_mm": 0.15
+        }
+      ]
+    },
+    {
+      "feat_id": "F_04",
+      "type": "FreeformSurface",
+      "surface_subtype": "bsurface",
+      "is_internal": false,
+      "area_mm2": 2200.0,
+      "centroid_mm": [0.0, 0.0, 12.0],
+      "feature_name": "外罩非对称防水轮廓面",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    },
+    {
+      "feat_id": "F_05",
+      "type": "OverallEnvelope",
+      "is_internal": false,
+      "diameter_mm": 120.0,
+      "depth_mm": 18.0,
+      "feature_name": "薄壁端盖外包络 Ø120x18",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    }
+  ]
+}

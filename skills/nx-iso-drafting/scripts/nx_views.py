@@ -48,11 +48,12 @@ def close_part(part):
     part.Close(NXOpen.BasePart.CloseWholeTree.TrueValue, NXOpen.BasePart.CloseModified.CloseModified, None)
 
 
-def check_master(part, path):
+def check_master(part, path, allow_entire_part=False):
     children = part.ComponentAssembly.RootComponent.GetChildren()
     matches = [c for c in children if c.Prototype and same_file(c.Prototype.FullPath, path)]
-    if len(matches) != 1 or matches[0].ReferenceSet.upper() != "MODEL":
-        raise RuntimeError("Reopened drawing does not reference the specified master using MODEL")
+    allowed = ("MODEL", "ENTIRE PART") if allow_entire_part else ("MODEL",)
+    if len(matches) != 1 or matches[0].ReferenceSet.upper() not in allowed:
+        raise RuntimeError("Reopened drawing does not reference the specified master using " + "/".join(allowed))
     return {"path": matches[0].Prototype.FullPath, "reference_set": matches[0].ReferenceSet}
 
 
@@ -78,14 +79,16 @@ def create_drawing(session, job, plan, title_reader):
     orientation = NXOpen.Matrix3x3()
     orientation.Xx = orientation.Yy = orientation.Zz = 1.0
     master = job["master_part_path"]
-    comp, load = part.ComponentAssembly.AddComponent(master, "MODEL", os.path.splitext(os.path.basename(master))[0],
+    is_asm = plan.get("template_kind") == "A3_ASM_58"
+    ref_set = "Entire Part" if is_asm else "MODEL"
+    comp, load = part.ComponentAssembly.AddComponent(master, ref_set, os.path.splitext(os.path.basename(master))[0],
                          NXOpen.Point3d(0.0, 0.0, 0.0), orientation, -1)
     try:
         if load.NumberUnloadedParts:
-            raise RuntimeError("Unloaded MODEL component")
+            raise RuntimeError("Unloaded {} component".format(ref_set))
     finally:
         load.Dispose()
-    check_master(part, master)
+    check_master(part, master, allow_entire_part=is_asm)
     sheets = list(part.DrawingSheets)
     if not sheets:
         raise ValueError("The 58 A3 template has no drawing sheet")
@@ -183,13 +186,25 @@ def _projected(part, parent, xy, scale):
 def _section(part, parent, spec, context, xy, scale):
     import NXOpen
     import NXOpen.Drawings as D
-    feat = _feature(context, spec["section_through_feat_id"])
-    xyz = feat["centroid_mm"]
+    kind = spec["type"]
+    feat_ids = list(spec.get("section_through_feat_ids") or [])
+    if not feat_ids and spec.get("section_through_feat_id"):
+        feat_ids = [spec["section_through_feat_id"]]
+    if not feat_ids:
+        raise ValueError("Section view {} requires section_through_feat_id(s)".format(spec["view_id"]))
+    feats = [_feature(context, fid) for fid in feat_ids]
+    xyz = feats[0]["centroid_mm"]
     b = part.DraftingViews.CreateSectionViewBuilder(D.SectionView.Null)
     try:
         _parent(b.ParentView, parent)
-        half = spec["type"] == "HalfSection"
-        b.SectionViewType = D.SectionViewBuilder.SectionLineType.Half if half else D.SectionViewBuilder.SectionLineType.SimpleStepped
+        half = kind == "HalfSection"
+        revolved = kind == "RevolvedSection"
+        if half:
+            b.SectionViewType = D.SectionViewBuilder.SectionLineType.Half
+        elif revolved:
+            b.SectionViewType = D.SectionViewBuilder.SectionLineType.Revolved
+        else:
+            b.SectionViewType = D.SectionViewBuilder.SectionLineType.SimpleStepped
         _place(part, b.ViewPlacement, xy)
         direction = _unit(spec["projection_direction"])
         # The hinge is the trace of the cutting plane in the parent view.
@@ -203,12 +218,19 @@ def _section(part, parent, spec, context, xy, scale):
                                  NXOpen.Vector3d(*hinge), NXOpen.SmartObject.UpdateOption.WithinModeling)
         cut = _point(part, xyz)
         b.SectionLineSegments.SegmentLocation.AddCutSegment(cut)
+        for extra_feat in feats[1:]:
+            b.SectionLineSegments.SegmentLocation.AddCutSegment(_point(part, extra_feat["centroid_mm"]))
         if half:
             b.SectionLineSegments.RotationPoint = cut
             b.SectionLineSegments.SingleLeg = False
             # Both perpendicular legs intersect the actual feature axis. NX uses
             # the second pick to locate the bend, even when RotationPoint is set.
             b.SectionLineSegments.SegmentLocationForSecondLeg.AddCutSegment(cut)
+        elif revolved:
+            b.SectionLineSegments.RotationPoint = cut
+            b.SectionLineSegments.SingleLeg = False
+            second_xyz = feats[1]["centroid_mm"] if len(feats) > 1 else xyz
+            b.SectionLineSegments.SegmentLocationForSecondLeg.AddCutSegment(_point(part, second_xyz))
         if spec.get("section_letter"):
             b.ViewStyle.ViewCommonViewLabel.Letter = spec["section_letter"]
         _clean(b.ViewStyle)
@@ -256,11 +278,11 @@ def create_views(session, part, comp, plan, context, layout, report=None):
             xy = layout["view_placements"][vid]["center_mm"]
             parent = views.get(spec.get("parent_view_id"))
             kind = spec["type"]
-            if kind in ("Section", "HalfSection"):
+            if kind in ("Section", "HalfSection", "SteppedSection", "RevolvedSection"):
                 view = _section(part, parent, spec, context, xy, parse_scale(plan["sheet_scale"]))
             elif kind == "Detail":
                 view = _detail(part, parent, spec, context, xy)
-            elif kind in ("Top", "Side") and parent is not None:
+            elif kind in ("Top", "Side", "Auxiliary") and parent is not None:
                 view = _projected(part, parent, xy, parse_scale(plan["sheet_scale"]))
             else:
                 view = _base(part, comp, spec, xy, parse_scale(plan["sheet_scale"]))
@@ -357,8 +379,9 @@ def reconcile_views(part, plan, context, layout, report):
     for spec in plan["views"]:
         vid, kind = spec["view_id"], spec["type"]
         v = views[vid]
-        required = D.SectionView if kind in ("Section", "HalfSection") else D.DetailView if kind == "Detail" else (
-            D.ProjectedView if kind in ("Side", "Top") and spec.get("parent_view_id") else D.BaseView)
+        required = (D.SectionView if kind in ("Section", "HalfSection", "SteppedSection", "RevolvedSection")
+                    else D.DetailView if kind == "Detail" else (
+                        D.ProjectedView if kind in ("Side", "Top", "Auxiliary") and spec.get("parent_view_id") else D.BaseView))
         if not isinstance(v, required) or v.IsOutOfDate:
             raise RuntimeError("Wrong native type or out-of-date view " + vid)
         parent = views.get(spec.get("parent_view_id"))

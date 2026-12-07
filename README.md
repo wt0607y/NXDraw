@@ -53,6 +53,7 @@ NXDraw/
 ├── README.md                                  # 项目总览与安装说明
 ├── AGENTS.md                                  # 面向 AI Agent 的直接上手协议
 ├── install.ps1                                # 一键安装 Skill 脚本
+├── .github/workflows/ci.yml                   # GitHub Actions 离线单测与 7 套黄金案例自动回归
 ├── tests/                                     # 离线反例、NX 样件 journal 和双版本实机回归入口
 └── skills/
     └── nx-iso-drafting/
@@ -77,12 +78,16 @@ NXDraw/
         │   ├── validate_plan.py               # Stage 3 确定性 ISO GPS 硬校验门禁
         │   ├── nx_build_drawing.py            # Stage 4 编排和重开对账
         │   ├── nx_views.py / nx_geom_map.py   # 原生视图、剖切与源几何识别
-        │   ├── nx_annotations.py / nx_compat.py # 标注与跨版本适配
+        │   ├── nx_annotations.py / nx_compat.py # 标注与跨版本适配（实机验证 NX 12 / NX 2606）
         │   └── nx_export.py                   # 多页 PDF 导出
         └── examples/
-            ├── 01_joint_housing/              # 回转关节壳体
-            ├── 02_robot_leg_link/             # 长连杆
-            ├── 03_mounting_plate/             # 安装板
+            ├── 01_joint_housing/              # 回转关节壳体（0M+CZ、轴承室 H7 E）
+            ├── 02_robot_leg_link/             # 长连杆（双孔中心距 TED、两孔对称）
+            ├── 03_mounting_plate/             # 安装板（矩形阵列孔系）
+            ├── 04_stepped_shaft/              # 阶梯传动轴（公共基准 A-B、键槽、4:1 越程槽放大、开放尺寸链）
+            ├── 05_thin_wall_cover/            # 非刚性薄壁端盖（ISO 10579-NR Ⓕ+(SA)、全周 UZ 轮廓度）
+            ├── 06_gearbox_housing/            # 减速箱体（阶梯剖、基准目标 A1/A2/A3、ISO 双独立叠放框格）
+            ├── 07_reducer_subassembly/        # 谐波关节装配图（A3_ASM_58、球标、明细栏、H7/k6 配合）
             └── negative_cases.md              # 10 条致命错题本
 ```
 

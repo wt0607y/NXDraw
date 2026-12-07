@@ -52,7 +52,8 @@
         "type": "object", "required": ["sheet_id", "name"], "additionalProperties": false,
         "properties": {
           "sheet_id": { "type": "string", "minLength": 1 },
-          "name": { "type": "string", "minLength": 1 }
+          "name": { "type": "string", "minLength": 1 },
+          "sheet_scale": { "type": ["string", "null"], "pattern": "^[0-9]+(\\.[0-9]+)?:[0-9]+(\\.[0-9]+)?$" }
         }
       }
     },
@@ -73,7 +74,13 @@
         "required": ["view_id", "type", "projection_direction", "purpose"],
         "properties": {
           "view_id": { "type": "string", "pattern": "^V_[A-Z0-9_]+$" },
-          "type": { "type": "string", "enum": ["Front", "Top", "Side", "Section", "HalfSection", "Detail", "Isometric"] },
+          "type": {
+            "type": "string",
+            "enum": [
+              "Front", "Top", "Side", "Section", "HalfSection",
+              "SteppedSection", "RevolvedSection", "Detail", "Auxiliary", "Isometric"
+            ]
+          },
           "projection_direction": {
             "type": "array",
             "items": { "type": "number" },
@@ -83,6 +90,11 @@
           "sheet_id": { "type": "string", "minLength": 1 },
           "parent_view_id": { "type": ["string", "null"] },
           "section_through_feat_id": { "type": ["string", "null"] },
+          "section_through_feat_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
           "section_letter": { "type": "string", "pattern": "^[A-Z]+$" },
           "detail_radius_mm": { "type": "number", "exclusiveMinimum": 0 },
           "detail_center_feat_id": { "type": ["string", "null"] },
@@ -134,7 +146,7 @@
             "type": "string",
             "enum": [
               "Diameter", "Linear", "PCD", "Angle", "CoordX", "CoordY",
-              "Thread", "Width", "Depth", "Radius", "OverallEnvelope"
+              "Thread", "Width", "Depth", "Radius", "Chamfer", "OverallEnvelope"
             ]
           },
           "nominal": { "type": "number" },
@@ -282,6 +294,50 @@
           "ra_um": { "type": "number", "exclusiveMinimum": 0.0 },
           "process_note": { "type": ["string", "null"] }
         }
+      }
+    },
+    "datum_targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target_id", "datum_label", "target_type", "feat_id", "view_id"],
+        "properties": {
+          "target_id": { "type": "string", "pattern": "^[A-Z][0-9]+$" },
+          "datum_label": { "type": "string", "pattern": "^[A-Z]$" },
+          "target_type": { "type": "string", "enum": ["Point", "Line", "CircularArea", "RectangularArea"] },
+          "diameter_mm": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+          "width_mm": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+          "height_mm": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+          "feat_id": { "type": "string", "minLength": 1 },
+          "view_id": { "type": "string", "pattern": "^V_[A-Z0-9_]+$" },
+          "note": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "balloons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_no", "component_name", "view_id"],
+        "properties": {
+          "item_no": { "type": "integer", "minimum": 1 },
+          "component_name": { "type": "string", "minLength": 1 },
+          "quantity": { "type": "integer", "minimum": 1 },
+          "part_no": { "type": ["string", "null"] },
+          "material": { "type": ["string", "null"] },
+          "view_id": { "type": "string", "pattern": "^V_[A-Z0-9_]+$" },
+          "fit_callout": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "parts_list": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "anchor": { "type": "string", "enum": ["AboveTitleBlock", "TopRight"] }
       }
     },
     "general_notes": {

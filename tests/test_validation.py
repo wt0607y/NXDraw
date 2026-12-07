@@ -267,6 +267,88 @@ class ValidationCases(unittest.TestCase):
         self.context["features"][3]["type"] = "Slot"
         self.assertIn("NON_CYLINDRICAL_DIAMETER_ZONE", self.codes())
 
+    def test_all_seven_golden_examples_layout_and_validate(self):
+        import glob
+        from layout_and_scale import compute_optimal_a3_scale_and_layout, load_profile
+        profile = load_profile()
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        examples_dir = os.path.join(repo_root, "skills", "nx-iso-drafting", "examples")
+        dirs = sorted(d for d in glob.glob(os.path.join(examples_dir, "*")) if os.path.isdir(d))
+        self.assertGreaterEqual(len(dirs), 7)
+        for d in dirs:
+            with open(os.path.join(d, "input_context.json"), encoding="utf-8") as fp:
+                ctx = json.load(fp)
+            with open(os.path.join(d, "expected_plan.json"), encoding="utf-8") as fp:
+                plan = json.load(fp)
+            layout = compute_optimal_a3_scale_and_layout(plan, ctx, profile)
+            plan["sheet_scale"] = layout["sheet_scale"]
+            plan["sheet_layout"] = {k: layout[k] for k in ("computed_by", "fill_ratio", "view_placements")}
+            issues = PlanValidator(plan, ctx, profile).run()
+            errors = [i.to_dict() for i in issues if i.severity == "ERROR"]
+            self.assertEqual(errors, [], "Golden example {} failed: {}".format(os.path.basename(d), errors))
+
+    def test_sum_equality_closed_envelope_chain_detected(self):
+        # Add two Depth dims on V_SECTION Left summing exactly to overall depth 38.0
+        env = next(d for d in self.plan["dimensions"] if d["dim_type"] == "OverallEnvelope" and abs(d["nominal"] - 38.0) < 1e-3)
+        env["view_id"] = "V_SECTION"
+        env["quadrant_hint"] = "Left"
+        env["is_reference"] = False
+        base = dict(dim_type="Depth", upper_tol=0.1, lower_tol=0.0, iso_fit_code=None,
+                    modifier="NONE", is_ted=False, is_reference=False, is_envelope=False,
+                    view_id="V_SECTION", quadrant_hint="Left")
+        self.plan["dimensions"].extend([
+            dict(base, dim_id="D_95", feat_id="F_02", nominal=18.0),
+            dict(base, dim_id="D_96", feat_id="F_03", nominal=20.0),
+        ])
+        self.assertIn("CLOSED_DIMENSION_CHAIN", self.codes())
+        env["is_reference"] = True
+        self.assertNotIn("CLOSED_DIMENSION_CHAIN", self.codes())
+
+    def test_multisheet_sheet2_frees_general_notes_zone(self):
+        from layout_and_scale import load_profile, try_layout_views_on_a3
+        profile = load_profile()
+        views = [{"view_id": "V_S2", "type": "Front", "projection_direction": [0, 0, 1], "parent_view_id": None}]
+        # 150x210 view fits on A3 left half ONLY when general_notes_zone is NOT reserved (Sheet 2+)
+        res_s1 = try_layout_views_on_a3(views, [150.0, 210.0, 40.0], 1.0, profile, reserve_notes=True)
+        res_s2 = try_layout_views_on_a3(views, [150.0, 210.0, 40.0], 1.0, profile, reserve_notes=False)
+        self.assertIsNone(res_s1)
+        self.assertIsNotNone(res_s2)
+
+    def test_section_view_follows_first_angle_offset(self):
+        from layout_and_scale import compute_optimal_a3_scale_and_layout, load_profile
+        profile = load_profile()
+        plan = {
+            "views": [
+                {"view_id": "V_FRONT", "type": "Front", "projection_direction": [0, 0, 1], "parent_view_id": None},
+                {"view_id": "V_SEC_H", "type": "Section", "projection_direction": [0, -1, 0], "parent_view_id": "V_FRONT"},
+            ]
+        }
+        ctx = {"bounding_box_mm": [80.0, 60.0, 30.0]}
+        res = compute_optimal_a3_scale_and_layout(plan, ctx, profile)
+        front_c = res["view_placements"]["V_FRONT"]["center_mm"]
+        sec_c = res["view_placements"]["V_SEC_H"]["center_mm"]
+        # First-angle looking from -Y places section above (+Y) with same X center, NOT to the right
+        self.assertAlmostEqual(front_c[0], sec_c[0], places=1)
+        self.assertGreater(sec_c[1], front_c[1])
+
+    def test_notes_encode_switches_font_for_iso_gdt_symbols(self):
+        import nx_notes
+        encoded = nx_notes._encode("1. 非刚性 Ⓕ 与包容 Ⓔ 及轮廓 ⌓ 0.2", base=1, symbol=2, latin=3)
+        self.assertIn("<F2>Ⓕ", encoded)
+        self.assertIn("<F2>Ⓔ", encoded)
+        self.assertIn("<F2>⌓", encoded)
+
+    def test_profile_surface_multiface_requires_cz(self):
+        self.context["features"][0]["count"] = 2
+        self.plan["gdt_frames"].append({
+            "gdt_id": "G_99", "feat_id": "F_01", "symbol": "ProfileSurface",
+            "attach_target": "SURFACE_OR_EDGE", "diameter_zone": False,
+            "tolerance_value": 0.1, "zone_modifier": "NONE", "combined_zone": False,
+            "projected_zone_height_mm": None, "datums": [{"label": "A", "modifier": "NONE"}],
+            "related_ted_dim_ids": ["D_06"], "view_id": "V_SECTION"
+        })
+        self.assertIn("ISO_5458_MISSING_CZ", self.codes())
+
 
 if __name__ == "__main__":
     unittest.main()

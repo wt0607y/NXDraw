@@ -198,17 +198,22 @@ def pitch_circle_members(geometry, plan, features):
         require(len(members) == features[fid].get("count") and all(c["full"] for c in members),
                 "PCD is missing full projected hole members: " + ident)
         points = [c["center"] for c in members]
-        triples = []
-        a = points[0] if points else None
-        for b,c in combinations(points[1:],2):
-            u,v = [b[i]-a[i] for i in (0,1)], [c[i]-a[i] for i in (0,1)]
-            det = 2.*(u[0]*v[1]-u[1]*v[0])
-            triples.append((abs(det),det,u,v))
-        require(triples and max(t[0] for t in triples)>.01, "PCD needs three non-collinear projected holes: " + ident)
-        _,det,u,v = max(triples,key=lambda t:t[0])
-        uu,vv = sum(x*x for x in u),sum(x*x for x in v)
-        center = a[0]+(uu*v[1]-vv*u[1])/det, a[1]+(vv*u[0]-uu*v[0])/det
-        radius = norm(points[0],center)
+        if len(points) == 2:
+            center = ((points[0][0] + points[1][0]) / 2.0, (points[0][1] + points[1][1]) / 2.0)
+            radius = norm(points[0], center)
+            require(radius > 0.05, "Two-hole PCD members coincide: " + ident)
+        else:
+            triples = []
+            a = points[0] if points else None
+            for b,c in combinations(points[1:],2):
+                u,v = [b[i]-a[i] for i in (0,1)], [c[i]-a[i] for i in (0,1)]
+                det = 2.*(u[0]*v[1]-u[1]*v[0])
+                triples.append((abs(det),det,u,v))
+            require(triples and max(t[0] for t in triples)>.01, "PCD needs three non-collinear projected holes: " + ident)
+            _,det,u,v = max(triples,key=lambda t:t[0])
+            uu,vv = sum(x*x for x in u),sum(x*x for x in v)
+            center = a[0]+(uu*v[1]-vv*u[1])/det, a[1]+(vv*u[0]-uu*v[0])/det
+            radius = norm(points[0],center)
         shared = {g["feat_id"] for g in plan["gdt_frames"] if g["view_id"]==vid and
                   ident in g.get("related_ted_dim_ids",[]) and g["feat_id"]!=fid}
         for other in sorted(shared):
@@ -259,7 +264,10 @@ def hole_center_marks(part, geometry, plan, features, create, pitch_circles):
                      (vid, round(c["center"][0],4), round(c["center"][1],4)) in excluded}
     for dim in plan["dimensions"]:
         feature = features[dim["feat_id"]]
-        if not feature.get("is_internal") or dim["dim_type"] not in ("Diameter", "PCD", "Thread", "Angle"):
+        is_circular_feat = bool(feature.get("is_internal")) or (
+            feature.get("type") == "CylindricalFace" and dim["dim_type"] == "Diameter"
+        )
+        if not is_circular_feat or dim["dim_type"] not in ("Diameter", "PCD", "Thread", "Angle"):
             continue
         vid = dim["view_id"]
         geo = geometry[vid]

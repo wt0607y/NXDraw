@@ -159,6 +159,9 @@ function Find-StandalonePython {
         }
     }
     $extraCandidates = @(
+        'C:\Python314\python.exe',
+        'C:\Python313\python.exe',
+        'C:\Python312\python.exe',
         'C:\Python311\python.exe',
         'C:\Python310\python.exe',
         'C:\Python39\python.exe',
@@ -166,6 +169,21 @@ function Find-StandalonePython {
         'C:\Python37\python.exe',
         'C:\Python36\python.exe'
     )
+    if ($env:LOCALAPPDATA) {
+        $userPyDirs = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Programs\Python') -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending
+        foreach ($d in $userPyDirs) {
+            $extraCandidates += (Join-Path $d.FullName 'python.exe')
+        }
+    }
+    foreach ($nxBase in @('C:\Program Files\Siemens')) {
+        if (Test-Path -LiteralPath $nxBase -ErrorAction SilentlyContinue) {
+            $nxDirs = Get-ChildItem -Path $nxBase -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending
+            foreach ($nd in $nxDirs) {
+                $extraCandidates += (Join-Path $nd.FullName 'NXBIN\python\python.exe')
+                $extraCandidates += (Join-Path $nd.FullName 'SIMULATION\samcef\Exec\Python365\python.exe')
+            }
+        }
+    }
     foreach ($c in $extraCandidates) {
         if (Test-Path -LiteralPath $c -ErrorAction SilentlyContinue) { return $c }
     }

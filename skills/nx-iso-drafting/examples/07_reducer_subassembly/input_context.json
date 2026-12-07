@@ -1,0 +1,83 @@
+{
+  "nx_version": "2606",
+  "assembly_path": "Harmonic_Joint_Subassembly.prt",
+  "part_name": "Harmonic_Joint_Subassembly",
+  "part_path": "Harmonic_Joint_Subassembly.prt",
+  "is_assembly_drawing": true,
+  "part_category": "Assembly",
+  "material": null,
+  "surface_treatment": null,
+  "process": "Precision_Assembly",
+  "bounding_box_mm": [110.0, 110.0, 65.0],
+  "features": [
+    {
+      "feat_id": "F_01",
+      "type": "PlanarFace",
+      "is_internal": null,
+      "area_mm2": 4200.0,
+      "normal": [0.0, 0.0, 1.0],
+      "centroid_mm": [0.0, 0.0, 0.0],
+      "feature_name": "关节装配体底端安装面",
+      "machining_priority": "B_Primary_Datum",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Touch",
+          "mating_part": "Robot_Link_Upper",
+          "role": "Main_Mounting_Face",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_02",
+      "type": "CylindricalFace",
+      "is_internal": true,
+      "diameter_mm": 62.0,
+      "depth_mm": 14.0,
+      "axis": [0.0, 0.0, 1.0],
+      "centroid_mm": [0.0, 0.0, 32.0],
+      "feature_name": "交叉滚子轴承与壳体配合面 Ø62 H7/k6",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Crossed_Roller_Bearing_RB4010",
+          "role": "Bearing_Bore",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_03",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 80.0,
+      "depth_mm": 6.0,
+      "axis": [0.0, 0.0, 1.0],
+      "centroid_mm": [0.0, 0.0, 62.0],
+      "feature_name": "输出法兰定位外止口 Ø80 h7",
+      "machining_priority": "B_Primary_Datum",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Output_Arm_Flange",
+          "role": "Precision_Spigot",
+          "clearance_mm": 0.02
+        }
+      ]
+    },
+    {
+      "feat_id": "F_04",
+      "type": "OverallEnvelope",
+      "is_internal": false,
+      "diameter_mm": 110.0,
+      "depth_mm": 65.0,
+      "feature_name": "关节模组装配包络 Ø110x65",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    }
+  ]
+}

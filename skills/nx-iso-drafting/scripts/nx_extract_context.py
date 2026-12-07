@@ -92,6 +92,8 @@ def infer_role_from_part_name(part_name: str, face_type: str, is_internal: Optio
     if native_hole_kind == "Threaded_Hole":
         return "Threaded_Hole"
     if native_hole_kind == "Countersunk_Hole":
+        return "Countersunk_Hole"
+    if native_hole_kind == "Counterbore":
         return "Counterbore"
     lower = part_name.lower()
     for keywords, role in MATING_PART_ROLE_RULES:
@@ -140,7 +142,7 @@ def classify_machining_priority(roles: List[str], area_mm2: Optional[float]) -> 
         return "A_Critical_Fit"
     if role_set.intersection(set(["Main_Mounting_Face", "Spigot_Clearance", "Precision_Spigot"])):
         return "B_Primary_Datum"
-    if role_set.intersection(set(["Bolt_Clearance", "Counterbore", "Threaded_Hole", "Dowel_Clearance"])):
+    if role_set.intersection(set(["Bolt_Clearance", "Counterbore", "Countersunk_Hole", "Threaded_Hole", "Dowel_Clearance"])):
         return "C_Clearance_Assembly"
     if area_mm2 is not None and area_mm2 >= 1500.0:
         return "B_Primary_Datum"
@@ -386,7 +388,18 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
                         "role": "Threaded_Hole",
                     }
                 )
-        elif hkind in ("Countersunk_Hole", "Counterbore"):
+        elif hkind == "Countersunk_Hole":
+            pattern_type = "CountersunkHolePattern"
+            if not any(mc.get("role") == "Countersunk_Hole" for mc in all_mates):
+                all_mates.append(
+                    {
+                        "source": "FeatureSemantic",
+                        "type": hkind,
+                        "mating_part": fname or hkind,
+                        "role": "Countersunk_Hole",
+                    }
+                )
+        elif hkind == "Counterbore":
             pattern_type = "CounterborePattern"
             if not any(mc.get("role") == "Counterbore" for mc in all_mates):
                 all_mates.append(
@@ -733,7 +746,7 @@ def inspect_occurrence_mates(uf, target, path, rows, instances, assembly_scale, 
             if ob is None:
                 continue
             bb = ask_bbox(uf, ob.Tag)
-            near = [(f, obj, d) for f, obj, d in targets if bbox_intersects(d[3], bb, 0.6 / assembly_scale)]
+            near = [(f, obj, d) for f, obj, d in targets if bbox_intersects(d[3], bb, 2.0 / assembly_scale)]
             if not near:
                 continue
             for proto_face in b.GetFaces():
@@ -743,10 +756,11 @@ def inspect_occurrence_mates(uf, target, path, rows, instances, assembly_scale, 
                 try:
                     e = ask(peer.Tag)
                     for f, obj, d in near:
-                        if d[0] != e[0] or not bbox_intersects(d[3], e[3], 0.6 / assembly_scale):
+                        if d[0] != e[0] or not bbox_intersects(d[3], e[3], 2.0 / assembly_scale):
                             continue
                         n1, n2 = vec_unit(d[2]), vec_unit(e[2])
                         evidence = {}
+                        max_gap_mm = 0.6
                         if d[0] == 22:
                             # Plane normal from AskFaceData can be surface-sense reversed.
                             if dot(n1, n2) * d[6] * e[6] > -0.99999:
@@ -761,7 +775,7 @@ def inspect_occurrence_mates(uf, target, path, rows, instances, assembly_scale, 
                         elif d[0] == 16:
                             if d[6] * e[6] >= 0 or abs(dot(n1, n2)) < 0.99999:
                                 continue
-                            if axis_distance(d[1], e[1], n1) * assembly_scale > 0.02:
+                            if axis_distance(d[1], e[1], n1) * assembly_scale > 0.05:
                                 continue
                             t = cylinder_interval(uf, obj.Tag, n1, d[3], assembly_scale)
                             s = cylinder_interval(uf, peer.Tag, n1, e[3], assembly_scale)
@@ -770,10 +784,13 @@ def inspect_occurrence_mates(uf, target, path, rows, instances, assembly_scale, 
                                 continue
                             evidence["axial_overlap_mm"] = overlap
                             contact_type = "CoaxialCylinders"
+                            # ISO 273 medium/coarse clearance holes M12..M24 have radial gaps up to ~1.5 mm.
+                            nom_d = float(f.get("diameter_mm") or 0.0)
+                            max_gap_mm = max(0.6, min(2.0, nom_d * 0.12))
                         else:
                             continue
                         gap = ask_min_dist(uf, obj.Tag, peer.Tag) * assembly_scale
-                        if gap > 0.6:
+                        if gap > max_gap_mm:
                             continue
                         role = infer_role_from_part_name(
                             comp.DisplayName, f["type"], f.get("is_internal"), f.get("_hole_kind")
@@ -869,7 +886,7 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
                 face = occ.FindOccurrence(pf) if occ is not None else pf
                 ref = face_ref(uf, pf, owner, path)
                 data = ask_face_data(uf, face.Tag)
-                kind, point, direction, fbox, radius, _, sense = data
+                kind, point, direction, fbox, radius, rad_data, sense = data
                 vector = vec_unit(direction)
                 row = {
                     "obj": face,
@@ -882,7 +899,7 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
                     "point_mm": scaled(point, factor),
                 }
                 rows.append(row)
-                if kind not in (16, 22):
+                if kind not in (16, 17, 18, 19, 22, 43):
                     continue
                 sem = semantics.get(pf.Tag, {})
                 attrs = design_attributes(pf)
@@ -917,7 +934,7 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
                     except Exception as exc:
                         f["area_mm2"] = None
                         warnings.append("Face area unavailable {}: {}".format(ref, exc))
-                else:
+                elif kind == 16:
                     start = scaled(point, factor)
                     try:
                         ends = cylinder_interval(uf, face.Tag, vector, fbox, factor)
@@ -936,8 +953,33 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
                         axis_point_mm=start,
                         centroid_mm=center,
                     )
+                elif kind == 17:
+                    f.update(
+                        type="ConicalFace",
+                        is_internal=int(sense) == -1,
+                        diameter_mm=float(radius) * 2 * factor if float(radius) > 0 else None,
+                        half_angle_deg=round(math.degrees(abs(float(rad_data))), 3),
+                        axis=vector,
+                        axis_point_mm=scaled(point, factor),
+                        centroid_mm=center,
+                    )
+                else:
+                    subtype = {18: "sphere", 19: "torus_fillet", 43: "bsurface"}.get(kind, "freeform")
+                    f.update(
+                        type="FreeformSurface",
+                        surface_subtype=subtype,
+                        is_internal=int(sense) == -1 if kind in (18, 19) else None,
+                        radius_mm=(float(rad_data) * factor if kind == 19 and float(rad_data) > 0
+                                   else float(radius) * factor if kind == 18 and float(radius) > 0 else None),
+                        centroid_mm=center,
+                    )
+                    try:
+                        f["area_mm2"] = measure_area_mm2(owner, pf)
+                        f["area_method"] = "nx_trimmed_face"
+                    except Exception:
+                        f["area_mm2"] = None
                 role = {
-                    "Countersunk_Hole": "Counterbore",
+                    "Countersunk_Hole": "Countersunk_Hole",
                     "Counterbore": "Counterbore",
                     "Threaded_Hole": "Threaded_Hole",
                 }.get(sem.get("hole_kind"))

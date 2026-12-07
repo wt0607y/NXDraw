@@ -145,7 +145,10 @@ def run_build(job, report):
         report["part_run_id"] = part.GetStringUserAttribute("NXDRAW_RUN_ID", -1)
         if report["part_run_id"] != run_id:
             raise ValueError("Reopened PRT belongs to a different build")
-        report["master_model"] = check_master(part, job["master_part_path"])
+        report["master_model"] = check_master(
+            part, job["master_part_path"],
+            allow_entire_part=(plan.get("template_kind") == "A3_ASM_58" or bool(context.get("is_assembly_drawing")))
+        )
         views = reconcile_views(part, plan, context, layout, report)
         report["sheet_membership"] = check_sheet_membership(part, plan, views)
         items = reconcile_annotations(part, views, plan, context, report)

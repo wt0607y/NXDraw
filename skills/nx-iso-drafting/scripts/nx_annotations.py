@@ -2,6 +2,7 @@
 """Create and audit model-associated NX drafting annotations using native builders."""
 import itertools
 import math
+import re
 
 from drafting_rules import datum_attach, datum_dimension_candidates, datum_geometry, frame_attachment
 from layout_and_scale import FIRST_DIMENSION_OFFSET_MM
@@ -689,6 +690,14 @@ def _set_optional_bool(obj, names, value, label, write):
     return False
 
 
+def _parse_tol_float(raw):
+    text = str(raw or "").strip()
+    m = re.match(r"^[+-]?\d+(?:\.\d+)?", text)
+    if not m:
+        raise VerificationError("Unparseable FCF tolerance value: {!r}".format(raw))
+    return float(m.group(0))
+
+
 def _apply_fcf_row(row, part, spec, ann, write):
     zone_enum = ann.FeatureControlFrameDataBuilder.ToleranceZoneShape
     mod_enum = ann.FeatureControlFrameDataBuilder.ToleranceMaterialModifier
@@ -702,25 +711,34 @@ def _apply_fcf_row(row, part, spec, ann, write):
             setattr(row,field,value)
         require(getattr(row,field) == value, "FCF field {} changed".format(field))
     if spec.get("reciprocity_modifier"):
-        _set_optional_bool(row, ("Reciprocity", "ReciprocityModifier"), True, "reciprocity (R)", write)
+        _set_optional_bool(row, ("ReciprocityRequirement", "Reciprocity"), True, "reciprocity (R)", write)
     if spec.get("free_state"):
-        _set_optional_bool(row, ("FreeState", "FreeStateModifier"), True, "free state (F)", write)
+        _set_optional_bool(row, ("FreeState",), True, "free state (F)", write)
     if spec.get("separate_zone"):
-        _set_optional_bool(row, ("SeparateZone", "SeparateRequirement"), True, "separate zone (SZ)", write)
+        _set_optional_bool(row, ("SeparateZone",), True, "separate zone (SZ)", write)
     uz = spec.get("unequal_zone_offset_mm")
+    uz_val_attr = None
     if uz is not None:
-        flag_set = _set_optional_bool(row, ("UnequalToleranceZone", "UnequalZone"), True, "unequal zone (UZ)", write)
+        # Never set ASME CircleU; ISO 1101 requires native Uz toggle.
+        flag_set = _set_optional_bool(row, ("Uz", "UnequalToleranceZone"), True, "unequal zone (UZ)", write)
         require(flag_set, "This NX binding does not support ISO UZ unequal zone")
-        val_attr = next((n for n in ("UnequalToleranceZoneValue", "UnequalZoneValue", "UnequalToleranceValue") if hasattr(row, n)), None)
-        require(val_attr is not None, "This NX binding does not expose native UZ offset value")
-        if write:
-            setattr(row, val_attr, str(uz))
-        near(float(getattr(row, val_attr)), float(uz), "FCF UZ offset", 1.e-9)
+        uz_val_attr = next((n for n in ("UnequalToleranceZoneValue", "UnequalZoneValue", "OffsetZoneValue") if hasattr(row, n)), None)
+        if uz_val_attr is not None:
+            if write:
+                setattr(row, uz_val_attr, str(uz))
+            near(float(getattr(row, uz_val_attr)), float(uz), "FCF UZ offset", 1.e-9)
     if write:
-        row.ToleranceValue = str(spec["tolerance_value"])
+        if uz is not None and uz_val_attr is None:
+            row.ToleranceValue = "{:g} {:+g}".format(float(spec["tolerance_value"]), float(uz))
+        else:
+            row.ToleranceValue = str(spec["tolerance_value"])
         if fields["Projected"]:
             row.ProjectedValue = str(spec["projected_zone_height_mm"])
-    near(float(row.ToleranceValue), spec["tolerance_value"], "FCF tolerance", 1.e-9)
+    near(_parse_tol_float(row.ToleranceValue), spec["tolerance_value"], "FCF tolerance", 1.e-9)
+    if uz is not None and uz_val_attr is None:
+        parts = str(row.ToleranceValue).strip().split()
+        require(len(parts) >= 2, "FCF UZ offset missing from tolerance string")
+        near(float(parts[-1]), float(uz), "FCF UZ offset", 1.e-9)
     if fields["Projected"]:
         near(float(row.ProjectedValue),spec["projected_zone_height_mm"],"Projected zone height")
     refs = spec["datums"]
@@ -736,7 +754,12 @@ def _apply_fcf_row(row, part, spec, ann, write):
         if len(letters) > 1:
             if write:
                 for letter, m_enum in zip(letters, member_mods):
-                    data = part.Annotations.CreateDatumReferenceBuilder()
+                    try:
+                        data = part.Annotations.CreateDatumReferenceBuilder()
+                    except (TypeError, SyntaxError):
+                        data = part.Annotations.CreateDatumReferenceBuilder(
+                            getattr(ann.DatumReference, "Null", None)
+                        )
                     data.Letter, data.MaterialCondition = letter, m_enum
                     compound.Append(data)
             require(compound.Length == len(letters),"Common datum must contain each native reference")
@@ -758,7 +781,7 @@ def _apply_fcf_row(row, part, spec, ann, write):
             actual_refs.append(entry)
     row_result = {
         "zone_shape":"Diameter" if row.ZoneShape == zone_enum.Diameter else "None",
-        "tolerance_value":float(row.ToleranceValue),
+        "tolerance_value":_parse_tol_float(row.ToleranceValue),
         "material_modifier":next(k for k,v in _MODIFIERS.items() if row.MaterialModifier == getattr(mod_enum,v)),
         "combined_zone":row.CommonZone,
         "projected_zone_height_mm":float(row.ProjectedValue) if row.Projected else None,
@@ -776,34 +799,23 @@ def _apply_fcf_row(row, part, spec, ann, write):
 
 
 def _frame(builder, part, item, write):
-    """Use the same public NX fields for read-back; compare, never synthesize actuals."""
+    """Use the same public NX fields for read-back; compare, never synthesize actuals.
+    Strictly enforces ISO SingleFrame (never ASME CompositeFrame). Secondary ISO frames
+    are persisted as independent stacked SingleFrame DraftingFcf annotations."""
     _, ann, _ = _nx()
     expected = getattr(ann.FeatureControlFrameBuilder.FcfCharacteristic,
                        _CHARACTERISTICS.get(item["symbol"],item["symbol"]))
-    secondary = item.get("secondary_frame")
     style_enum = ann.FeatureControlFrameBuilder.FcfFrameStyle
-    if secondary is not None:
-        if secondary.get("symbol") == item["symbol"] and hasattr(style_enum, "CompositeFrame"):
-            target_style = style_enum.CompositeFrame
-        elif hasattr(style_enum, "StackedFrame"):
-            target_style = style_enum.StackedFrame
-        else:
-            target_style = style_enum.SingleFrame
-    else:
-        target_style = style_enum.SingleFrame
+    target_style = style_enum.SingleFrame
     if write:
         builder.Characteristic = expected
         builder.FrameStyle = target_style
     require(builder.Characteristic == expected, "Wrong FCF characteristic")
-    if item.get("all_around"):
-        _set_optional_bool(builder, ("AllAround", "AllAroundSymbol"), True, "all around", write)
     rows = builder.FeatureControlFrameDataList
     if write and rows.Length == 0:
         rows.Append(part.Annotations.CreateFeatureControlFrameDataBuilder(ann.FeatureControlFrameData.Null))
-    # Siemens documents that this list always has at least two slots, even for
-    # a SingleFrame. Only its first slot participates in a single-frame FCF.
-    require(builder.FrameStyle == target_style, "Unexpected FCF frame style")
-    require(rows.Length >= (2 if secondary is not None else 1), "NX feature control frame lacks required tolerance row(s)")
+    require(builder.FrameStyle == target_style, "Unexpected FCF frame style (ISO forbids ASME CompositeFrame)")
+    require(rows.Length >= 1, "NX feature control frame lacks tolerance row")
     primary_read = _apply_fcf_row(rows.FindItem(0), part, item, ann, write)
     char_enum = ann.FeatureControlFrameBuilder.FcfCharacteristic
     symbols = ("Position","Flatness","Straightness","Circularity","Cylindricity","Perpendicularity",
@@ -811,10 +823,38 @@ def _frame(builder, part, item, write):
     actual_symbol = next(s for s in symbols if builder.Characteristic == getattr(char_enum,_CHARACTERISTICS.get(s,s)))
     result = dict(primary_read, characteristic=actual_symbol)
     if item.get("all_around"):
+        if not write and hasattr(builder, "Leader") and builder.Leader.Leaders.Length > 0:
+            leader0 = builder.Leader.Leaders.FindItem(0)
+            all_around_enum = getattr(ann.LeaderData.LeaderType, "AllAround", None)
+            if all_around_enum is not None:
+                require(leader0.TerminatorType == all_around_enum, "FCF all-around leader symbol lost")
         result["all_around"] = True
-    if secondary is not None:
-        result["secondary_frame"] = _apply_fcf_row(rows.FindItem(1), part, secondary, ann, write)
     return result
+
+
+def _create_secondary_fcf(part, uf, primary_obj, secondary_spec, primary_ident):
+    """Create a second independent ISO SingleFrame DraftingFcf stacked directly below primary_obj."""
+    nx, ann, _ = _nx()
+    primary_box = _text_box(uf, primary_obj)
+    with editing(_symbol_builder(part, "fcf", None)) as b:
+        _frame(b, part, secondary_spec, True)
+        b.Origin.Anchor = ann.OriginBuilder.AlignmentPosition.MidCenter
+        b.Origin.OriginPoint = nx.Point3d(primary_box.center[0], primary_box.ymin - 4.0, 0.0)
+        sec_obj = native_commit(b)
+    sec_box = _text_box(uf, sec_obj)
+    target_xy = (primary_box.center[0], primary_box.ymin - sec_box.height / 2.0)
+    stacked = False
+    if hasattr(sec_obj, "InsertIntoStack") and hasattr(ann, "StackAlignmentPosition"):
+        try:
+            sec_obj.InsertIntoStack(primary_obj, ann.StackAlignmentPosition.Below)
+            stacked = True
+        except Exception:
+            stacked = False
+    if not stacked:
+        _bind_origin_to_dimension(uf, sec_obj, primary_obj, target_xy)
+    tag_item(sec_obj, primary_ident + "__2")
+    updated("Stack independent ISO secondary FCF below primary frame")
+    return sec_obj
 
 
 def _symbol_builder(part, kind, obj):
@@ -841,17 +881,30 @@ def _measure_frame_sizes(part, uf, plan):
                 builder.Origin.OriginPoint = nx.Point3d(0.,0.,0.)
                 sample = native_commit(builder)
             box = _text_box(uf,sample)
-            sizes[item["gdt_id"]] = box.width,box.height
+            width, height = box.width, box.height
+            if item.get("secondary_frame") is not None:
+                with editing(_symbol_builder(part,"fcf",None)) as builder2:
+                    _frame(builder2,part,item["secondary_frame"],True)
+                    builder2.Origin.Anchor = ann.OriginBuilder.AlignmentPosition.MidCenter
+                    builder2.Origin.OriginPoint = nx.Point3d(0.,0.,0.)
+                    sample2 = native_commit(builder2)
+                box2 = _text_box(uf,sample2)
+                width, height = max(width, box2.width), height + box2.height
+            sizes[item["gdt_id"]] = width, height
         finally:
             session.UndoToMark(mark,None)
             session.DeleteUndoMark(mark,None)
     return sizes
 
 
-def _frame_leader_style(builder, leader, ann, side):
+def _frame_leader_style(builder, leader, ann, side, all_around=False):
     builder.Style.LetteringStyle.Angle = {"Bottom":90., "Top":270.}.get(side, 0.)
     leader.StubSide = ann.LeaderSide.Left if side == "Right" else ann.LeaderSide.Right
     leader.VerticalAttachment = ann.LeaderVerticalAttachment.Center
+    if all_around and hasattr(ann.LeaderData.LeaderType, "AllAround"):
+        leader.TerminatorType = ann.LeaderData.LeaderType.AllAround
+        leader.StubSize = 0.
+        return
     # With PlainWithoutStub NX fixes a horizontal frame's join to its right
     # edge. Plain with a zero-length stub honors the selected horizontal end.
     leader.TerminatorType = (ann.LeaderData.LeaderType.Plain if side in ("Left","Right")
@@ -1188,7 +1241,7 @@ def _symbol(part, geo, kind, item, feature, dimensions, objects, xy,curve=None, 
                 if kind == "datum":
                     leader.StubSize = 0.
                 else:
-                    _frame_leader_style(b,leader,ann,side)
+                    _frame_leader_style(b,leader,ann,side,bool(item.get("all_around")))
             b.Leader.Leaders.Append(leader)
         obj = native_commit(b)
     if is_dim:
@@ -2121,6 +2174,8 @@ def build_annotations(part, views, plan, context, layout, profile, patches, repo
                               datum_attachment,q)
             tag_item(obj,ident)
             objects[ident] = obj
+            if kind == "fcf" and item.get("secondary_frame") is not None:
+                _create_secondary_fcf(part, uf, obj, item["secondary_frame"], ident)
             adjustment = (repair_self_text(part,obj) if not carrier and type(obj).__name__
                           in ("HorizontalDimension","VerticalDimension","CylindricalDimension") else None)
             if adjustment:
@@ -2376,7 +2431,11 @@ def reconcile_annotations(part, views, plan, context, report):
                         "Duplicate native annotation {}".format(ident))
                 actual[ident] = (native_kind,obj)
     planned = list(_records(plan))
-    require(not set(actual).difference(ident for _,ident,_ in planned),"Unplanned native annotations")
+    expected_ids = set(ident for _,ident,_ in planned)
+    for kind, ident, item in planned:
+        if kind == "fcf" and item.get("secondary_frame") is not None:
+            expected_ids.add(ident + "__2")
+    require(not set(actual).difference(expected_ids),"Unplanned native annotations")
     failures = []
     rows = report.setdefault("annotation_items",{})
     previous_boxes = {}
@@ -2435,6 +2494,12 @@ def reconcile_annotations(part, views, plan, context, report):
                 with editing(_symbol_builder(part,kind,obj)) as b:
                     if kind == "fcf":
                         read = _frame(b,part,temp,False)
+                        if temp.get("secondary_frame") is not None:
+                            sec_id = ident + "__2"
+                            require(sec_id in actual and actual[sec_id][0] == "fcf",
+                                    "Missing stacked independent ISO secondary FCF: " + sec_id)
+                            with editing(_symbol_builder(part, "fcf", actual[sec_id][1])) as b2:
+                                read["secondary_frame"] = _frame(b2, part, temp["secondary_frame"], False)
                     elif kind == "datum":
                         require(b.Letter == temp["datum_label"],"Datum letter changed")
                         read = {"datum_label":b.Letter}

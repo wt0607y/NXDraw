@@ -1,0 +1,210 @@
+{
+  "nx_version": "2606",
+  "assembly_path": "Gearbox_Drive_Assembly.prt",
+  "part_name": "Drive_Shaft_LJT03_17",
+  "part_path": "Drive_Shaft_LJT03_17.prt",
+  "is_assembly_drawing": false,
+  "part_category": "Shaft_Flange",
+  "material": "45钢（调质处理 220~250 HBW）",
+  "surface_treatment": "调质处理，硬度 220~250 HBW",
+  "process": "CNC_Turning_Grinding",
+  "bounding_box_mm": [400.0, 44.0, 44.0],
+  "features": [
+    {
+      "feat_id": "F_01",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 35.0,
+      "depth_mm": 23.0,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [101.5, 0.0, 0.0],
+      "feature_name": "左轴承轴颈 Ø35k6",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Bearing_6207_L",
+          "role": "Bearing_Shaft",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_02",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 35.0,
+      "depth_mm": 23.0,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [318.5, 0.0, 0.0],
+      "feature_name": "右轴承轴颈 Ø35k6",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Bearing_6207_R",
+          "role": "Bearing_Shaft",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_03",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 28.0,
+      "depth_mm": 55.0,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [27.5, 0.0, 0.0],
+      "feature_name": "左输入轴端 Ø28k7",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "GeometricProximity",
+          "type": "CoaxialCylinders",
+          "mating_part": "Coupling_Hub_Input",
+          "role": "Precision_Spigot",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_04",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 25.0,
+      "depth_mm": 32.0,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [384.0, 0.0, 0.0],
+      "feature_name": "右输出轴端 Ø25h6",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "GeometricProximity",
+          "type": "CoaxialCylinders",
+          "mating_part": "Gear_Pinion_Output",
+          "role": "Precision_Spigot",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_05",
+      "type": "Slot",
+      "is_internal": true,
+      "width_mm": 8.0,
+      "length_mm": 40.0,
+      "depth_mm": 4.0,
+      "centroid_mm": [28.0, 12.0, 0.0],
+      "feature_name": "左端平键槽 8x40",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "FeatureSemantic",
+          "type": "Keyway",
+          "mating_part": "Key_GB1096_8x40",
+          "role": "Keyway_Slot",
+          "clearance_mm": 0.01
+        }
+      ]
+    },
+    {
+      "feat_id": "F_06",
+      "type": "Slot",
+      "is_internal": true,
+      "width_mm": 6.0,
+      "length_mm": 20.0,
+      "depth_mm": 3.5,
+      "centroid_mm": [386.0, 10.75, 0.0],
+      "feature_name": "右端平键槽 6x20",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "FeatureSemantic",
+          "type": "Keyway",
+          "mating_part": "Key_GB1096_6x20",
+          "role": "Keyway_Slot",
+          "clearance_mm": 0.01
+        }
+      ]
+    },
+    {
+      "feat_id": "F_07",
+      "type": "ThreadedHolePattern",
+      "is_internal": true,
+      "diameter_mm": 5.0,
+      "depth_mm": 20.0,
+      "count": 2,
+      "is_through": false,
+      "fastener_spec": "M6",
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [390.0, 0.0, 0.0],
+      "feature_name": "两端面 M6 轴端紧固螺孔",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "FeatureSemantic",
+          "type": "SymbolicThread",
+          "mating_part": "End_Cap_Screw_M6",
+          "role": "Threaded_Hole"
+        }
+      ]
+    },
+    {
+      "feat_id": "F_08",
+      "type": "CylindricalFace",
+      "is_internal": true,
+      "diameter_mm": 3.0,
+      "depth_mm": 6.0,
+      "is_through": false,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [3.0, -10.0, 0.0],
+      "feature_name": "左端面定位销孔 Ø3H7",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Dowel_Pin_3x10",
+          "role": "Dowel_Press",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_09",
+      "type": "Groove",
+      "is_internal": false,
+      "width_mm": 3.0,
+      "depth_mm": 1.0,
+      "centroid_mm": [368.0, 12.5, 0.0],
+      "feature_name": "砂轮越程槽 3x1 R0.5",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    },
+    {
+      "feat_id": "F_11",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 44.0,
+      "depth_mm": 194.0,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [210.0, 0.0, 0.0],
+      "feature_name": "中间定位轴肩 Ø44x194",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    },
+    {
+      "feat_id": "F_10",
+      "type": "OverallEnvelope",
+      "is_internal": false,
+      "diameter_mm": 44.0,
+      "depth_mm": 400.0,
+      "feature_name": "传动轴外轮廓包络 Ø44x400",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    }
+  ]
+}
