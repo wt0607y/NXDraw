@@ -73,6 +73,8 @@ NXDraw/
         ├── scripts/
         │   ├── resolve_nx_env.ps1             # 多版本 NX 与 58 A3 模板自动探测及批处理运行器
         │   ├── render_pdf_to_png.ps1          # Windows 原生 WinRT 300-DPI PDF->PNG 渲染器
+        │   ├── extract_atlas_pages.ps1        # 工程图图集 PDF 页码批量切图脚本（用于扩展案例库）
+        │   ├── match_examples.py              # Stage 2 黄金案例按特征标签 Few-Shot 检索器
         │   ├── nx_extract_context.py          # Stage 1 只读三层装配语义提取器
         │   ├── layout_and_scale.py            # Stage 2 A3 自动比例与四象限避让引擎
         │   ├── validate_plan.py               # Stage 3 确定性 ISO GPS 硬校验门禁
@@ -81,13 +83,20 @@ NXDraw/
         │   ├── nx_annotations.py / nx_compat.py # 标注与跨版本适配（实机验证 NX 12 / NX 2606）
         │   └── nx_export.py                   # 多页 PDF 导出
         └── examples/
+            ├── catalog.json                   # 13 套黄金案例轻量检索索引（Stage 2 按需加载 Top 1~2）
             ├── 01_joint_housing/              # 回转关节壳体（0M+CZ、轴承室 H7 E）
             ├── 02_robot_leg_link/             # 长连杆（双孔中心距 TED、两孔对称）
             ├── 03_mounting_plate/             # 安装板（矩形阵列孔系）
-            ├── 04_stepped_shaft/              # 阶梯传动轴（公共基准 A-B、键槽、4:1 越程槽放大、开放尺寸链）
+            ├── 04_stepped_shaft/              # 阶梯传动轴 LJT03.17（公共基准 A-B、键槽、4:1 越程槽、开放链）
             ├── 05_thin_wall_cover/            # 非刚性薄壁端盖（ISO 10579-NR Ⓕ+(SA)、全周 UZ 轮廓度）
-            ├── 06_gearbox_housing/            # 减速箱体（阶梯剖、基准目标 A1/A2/A3、ISO 双独立叠放框格）
+            ├── 06_gearbox_housing/            # 压铸减速箱体（阶梯剖、基准目标 A1/A2/A3、ISO 双独立叠放框格）
             ├── 07_reducer_subassembly/        # 谐波关节装配图（A3_ASM_58、球标、明细栏、H7/k6 配合）
+            ├── 08_cylindrical_spur_gear/      # 圆柱直齿轮 LJT01.01（齿轮参数表、端面跳动、开放轴向链）
+            ├── 09_bevel_gear_shaft/           # 锥齿轮轴 LJT03.21（渗碳淬火 HRC、双轴承 A-B、顶锥/背面跳动）
+            ├── 10_triplex_sprocket/           # 多排链轮 LJT04.07（参考总宽破除封闭链、简化齿形）
+            ├── 11_cast_iron_bracket/          # 灰铸铁支架 LJT05.11（肋板不剖、锪平孔 0M+CZ、垂直度）
+            ├── 12_cast_valve_body/            # 铸铁阀体 LJT06.13（90° 锥阀座配研 Ra0.8、法兰 PCD 0M+CZ）
+            ├── 13_cross_axis_gearbox/         # 正交轴箱体 LJT06.25（阶梯剖、正交/同轴轴承孔、纠正原图笔误）
             └── negative_cases.md              # 10 条致命错题本
 ```
 

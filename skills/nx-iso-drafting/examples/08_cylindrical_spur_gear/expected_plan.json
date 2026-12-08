@@ -1,0 +1,223 @@
+{
+  "part_name": "Spur_Gear_LJT01_01",
+  "part_category": "Shaft_Flange",
+  "master_model_mode": true,
+  "template_kind": "A3_PART_58",
+  "sheet_size": "A3",
+  "standard": "ISO 8015 / ISO 1101 / ISO 2692 / ISO 5459 / ISO 14405-1 / ISO 286 / ISO 22081:2021",
+  "projection_method": "ISO_FIRST_ANGLE",
+  "general_tolerance": {
+    "standard": "ISO 22081:2021",
+    "general_profile_mm": 0.2,
+    "general_size_tol_mm": 0.15,
+    "profile_datums": ["A"]
+  },
+  "sheet_scale": "1:1",
+  "views": [
+    {
+      "view_id": "V_FRONT",
+      "type": "Front",
+      "projection_direction": [0, -1, 0],
+      "parent_view_id": null,
+      "section_through_feat_id": null,
+      "local_scale": null,
+      "purpose": "水平全剖主视图展示齿轮轴向结构（轮齿不画剖面线）、基准孔 A、端面跳动与开放轴向尺寸链"
+    },
+    {
+      "view_id": "V_SIDE",
+      "type": "Side",
+      "projection_direction": [1, 0, 0],
+      "parent_view_id": "V_FRONT",
+      "section_through_feat_id": null,
+      "local_scale": null,
+      "purpose": "简化端面视图展示轮毂、Ø25H7 内孔、8mm 键槽及对称度 0.01 | A"
+    }
+  ],
+  "datums": [
+    {
+      "datum_label": "A",
+      "feat_id": "F_01",
+      "attach_target": "DIM_LINE_ALIGNED",
+      "dimension_id": "D_01",
+      "dof_constrained": ["Ty", "Tz", "Ry", "Rz"],
+      "view_id": "V_FRONT",
+      "reason": "齿轮安装内孔 Ø25H7（L/D=1.0 >= 0.3，作为旋转齿轮第一基准轴线 A）"
+    }
+  ],
+  "dimensions": [
+    {
+      "dim_id": "D_01",
+      "feat_id": "F_01",
+      "dim_type": "Diameter",
+      "nominal": 25.0,
+      "upper_tol": 0.021,
+      "lower_tol": 0.0,
+      "iso_fit_code": "H7",
+      "modifier": "E",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Left",
+      "note": "齿轮定位基准内孔 Ø25H7 E（红线配合特征，禁用 M）"
+    },
+    {
+      "dim_id": "D_02",
+      "feat_id": "F_04",
+      "dim_type": "Width",
+      "nominal": 8.0,
+      "upper_tol": 0.018,
+      "lower_tol": -0.018,
+      "iso_fit_code": "JS9",
+      "modifier": "E",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_SIDE",
+      "quadrant_hint": "Top",
+      "note": "内孔键槽宽 8 ±0.018 (JS9 E)"
+    },
+    {
+      "dim_id": "D_03",
+      "feat_id": "F_04",
+      "dim_type": "Depth",
+      "nominal": 28.3,
+      "upper_tol": 0.2,
+      "lower_tol": 0.0,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_SIDE",
+      "quadrant_hint": "Right",
+      "note": "孔径+键槽深 28.3 +0.2/0"
+    },
+    {
+      "dim_id": "D_04",
+      "feat_id": "F_05",
+      "dim_type": "Diameter",
+      "nominal": 42.0,
+      "upper_tol": 0.15,
+      "lower_tol": -0.15,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Right",
+      "note": "轮毂外径 Ø42"
+    },
+    {
+      "dim_id": "D_05",
+      "feat_id": "F_03",
+      "dim_type": "Depth",
+      "nominal": 15.0,
+      "upper_tol": 0.15,
+      "lower_tol": -0.15,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Top",
+      "note": "齿宽 15mm（右侧轮毂伸出量 10mm 故意留空，与总长 25 构成开放尺寸链）"
+    },
+    {
+      "dim_id": "D_06",
+      "feat_id": "F_06",
+      "dim_type": "OverallEnvelope",
+      "nominal": 62.0,
+      "upper_tol": 0.0,
+      "lower_tol": -0.2,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": true,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Left",
+      "note": "齿顶圆直径 Ø62 0/-0.2（分度圆 Ø58）"
+    },
+    {
+      "dim_id": "D_07",
+      "feat_id": "F_06",
+      "dim_type": "OverallEnvelope",
+      "nominal": 25.0,
+      "upper_tol": 0.15,
+      "lower_tol": -0.15,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": true,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Bottom",
+      "note": "轮毂总长 25mm"
+    }
+  ],
+  "gdt_frames": [
+    {
+      "gdt_id": "G_01",
+      "feat_id": "F_02",
+      "symbol": "Runout",
+      "attach_target": "SURFACE_OR_EDGE",
+      "diameter_zone": false,
+      "tolerance_value": 0.025,
+      "zone_modifier": "NONE",
+      "combined_zone": false,
+      "projected_zone_height_mm": null,
+      "datums": [
+        { "label": "A", "modifier": "NONE" }
+      ],
+      "view_id": "V_FRONT",
+      "mmvs_check": "左侧基准定位端面相对内孔轴线 A 的端面圆跳动 0.025mm"
+    },
+    {
+      "gdt_id": "G_02",
+      "feat_id": "F_03",
+      "symbol": "Runout",
+      "attach_target": "SURFACE_OR_EDGE",
+      "diameter_zone": false,
+      "tolerance_value": 0.025,
+      "zone_modifier": "NONE",
+      "combined_zone": false,
+      "projected_zone_height_mm": null,
+      "datums": [
+        { "label": "A", "modifier": "NONE" }
+      ],
+      "view_id": "V_FRONT",
+      "mmvs_check": "齿顶圆柱 Ø62（及右侧轮缘）相对内孔轴线 A 的圆跳动 0.025mm"
+    },
+    {
+      "gdt_id": "G_03",
+      "feat_id": "F_04",
+      "symbol": "Symmetry",
+      "attach_target": "DIMENSION_LINE",
+      "dimension_id": "D_02",
+      "diameter_zone": false,
+      "tolerance_value": 0.01,
+      "zone_modifier": "NONE",
+      "combined_zone": false,
+      "projected_zone_height_mm": null,
+      "datums": [
+        { "label": "A", "modifier": "NONE" }
+      ],
+      "view_id": "V_SIDE",
+      "mmvs_check": "8mm 键槽中心面对基准内孔轴线 A 的对称度 0.01mm"
+    }
+  ],
+  "surface_finish": [
+    { "sf_id": "SF_01", "feat_id": "F_01", "view_id": "V_FRONT", "ra_um": 1.6, "process_note": "基准内孔精磨" },
+    { "sf_id": "SF_02", "feat_id": "F_02", "view_id": "V_FRONT", "ra_um": 3.2, "process_note": "左定位端面精车" },
+    { "sf_id": "SF_03", "feat_id": "F_04", "view_id": "V_SIDE", "ra_um": 3.2, "process_note": "键槽侧面拉削/插削" }
+  ],
+  "general_notes": [
+    "1. 齿轮参数：m=2，z=29，α=20°，β=0°，ha*=1，c*=0.25，x=0，配对齿数 58，中心距 87±0.027，公法线长 W=21.48(-0.105/-0.155) k=3，精度 7 级（GB/T 10095.1~2—2022，Fr=0.029，Fp=0.037，Fα=0.012）。",
+    "2. 调质处理，齿面硬度 241~286 HBW；齿轮内在质量按 MQ 级（GB/T 3480.5—2021）执行；齿根圆滑过渡，锐边倒钝。",
+    "3. 未注倒角 C2，未注圆角 R3；其余未注表面粗糙度 Ra 12.5 µm。",
+    "4. 未注尺寸与几何公差按 ISO 22081:2021 执行：未注面轮廓度 ⌓ 0.2 | A，未注线性尺寸 ±0.15 mm；独立原则按 ISO 8015。"
+  ]
+}

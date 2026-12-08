@@ -1,0 +1,133 @@
+{
+  "nx_version": "2606",
+  "assembly_path": "Clamp_Support_Asm.prt",
+  "part_name": "Cast_Bracket_LJT05_11",
+  "part_path": "Cast_Bracket_LJT05_11.prt",
+  "is_assembly_drawing": false,
+  "part_category": "Robot_Link",
+  "material": "HT200 灰铸铁",
+  "surface_treatment": "非加工面涂防锈底漆",
+  "process": "SandCasting_CNC_Finish",
+  "bounding_box_mm": [98.0, 82.0, 137.5],
+  "features": [
+    {
+      "feat_id": "F_01",
+      "type": "PlanarFace",
+      "is_internal": null,
+      "area_mm2": 1850.0,
+      "normal": [0.0, 0.0, -1.0],
+      "centroid_mm": [0.0, 0.0, 10.0],
+      "feature_name": "底座水平定位止口台肩面",
+      "machining_priority": "B_Primary_Datum",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Touch",
+          "mating_part": "Machine_Bed_Rail",
+          "role": "Main_Mounting_Face",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_02",
+      "type": "PlanarFace",
+      "is_internal": null,
+      "area_mm2": 2950.0,
+      "normal": [-1.0, 0.0, 0.0],
+      "centroid_mm": [0.0, 0.0, 25.0],
+      "feature_name": "底座背面垂直贴合安装面",
+      "machining_priority": "B_Primary_Datum",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Touch",
+          "mating_part": "Machine_Bed_Column",
+          "role": "Main_Mounting_Face",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_03",
+      "type": "CylindricalFace",
+      "is_internal": true,
+      "diameter_mm": 20.0,
+      "depth_mm": 50.0,
+      "is_through": true,
+      "axis": [0.0, 1.0, 0.0],
+      "centroid_mm": [60.0, 0.0, 90.0],
+      "feature_name": "上部夹紧轴孔 Ø20H7",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Guide_Bar_20",
+          "role": "Precision_Spigot",
+          "clearance_mm": 0.02
+        }
+      ]
+    },
+    {
+      "feat_id": "F_04",
+      "type": "CounterborePattern",
+      "is_internal": true,
+      "diameter_mm": 15.0,
+      "depth_mm": 16.0,
+      "counterbore_diameter_mm": 28.0,
+      "counterbore_depth_mm": 3.0,
+      "is_through": true,
+      "count": 2,
+      "fastener_spec": "M12",
+      "min_edge_distance_mm": 18.0,
+      "wall_evidence": { "status": "measured", "method": "fixture_geometry", "min_wall_mm": 10.5, "nominal_diameter_mm": 15.0, "neighbor_holes": [] },
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [8.0, 0.0, 25.0],
+      "feature_name": "底座 2xØ15 锪平 Ø28x3 安装孔",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "GeometricProximity",
+          "type": "CoaxialCylinders",
+          "mating_part": "ISO4762_M12x35",
+          "role": "Counterbore",
+          "clearance_mm": 1.5
+        }
+      ]
+    },
+    {
+      "feat_id": "F_05",
+      "type": "ThreadedHolePattern",
+      "is_internal": true,
+      "diameter_mm": 8.5,
+      "depth_mm": 12.0,
+      "is_through": true,
+      "count": 1,
+      "fastener_spec": "M10",
+      "axis": [0.0, 0.0, 1.0],
+      "centroid_mm": [85.0, 0.0, 90.0],
+      "feature_name": "上部夹紧耳 M10-6H 锁紧螺孔",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "FeatureSemantic",
+          "type": "SymbolicThread",
+          "mating_part": "Clamp_Bolt_M10",
+          "role": "Threaded_Hole"
+        }
+      ]
+    },
+    {
+      "feat_id": "F_06",
+      "type": "OverallEnvelope",
+      "is_internal": false,
+      "length_mm": 98.0,
+      "width_mm": 82.0,
+      "depth_mm": 137.5,
+      "feature_name": "支架铸件包络 98x82x137.5",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    }
+  ]
+}

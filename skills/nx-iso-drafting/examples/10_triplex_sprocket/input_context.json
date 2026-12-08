@@ -1,0 +1,95 @@
+{
+  "nx_version": "2606",
+  "assembly_path": "Chain_Drive_Assembly.prt",
+  "part_name": "Triplex_Sprocket_LJT04_07",
+  "part_path": "Triplex_Sprocket_LJT04_07.prt",
+  "is_assembly_drawing": false,
+  "part_category": "Shaft_Flange",
+  "material": "45钢（齿面淬火 40~45 HRC）",
+  "surface_treatment": "齿面中频淬火 40~45 HRC",
+  "process": "CNC_Turning_Hobbing",
+  "bounding_box_mm": [73.8, 132.0, 132.0],
+  "features": [
+    {
+      "feat_id": "F_01",
+      "type": "CylindricalFace",
+      "is_internal": true,
+      "diameter_mm": 40.0,
+      "depth_mm": 73.8,
+      "is_through": true,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [36.9, 0.0, 0.0],
+      "feature_name": "链轮安装内孔 Ø40H8",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Main_Drive_Shaft_40",
+          "role": "Precision_Spigot",
+          "clearance_mm": 0.02
+        }
+      ]
+    },
+    {
+      "feat_id": "F_02",
+      "type": "Slot",
+      "is_internal": true,
+      "width_mm": 10.0,
+      "depth_mm": 73.8,
+      "centroid_mm": [36.9, 21.5, 0.0],
+      "feature_name": "内孔平键槽 10 JS9",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "FeatureSemantic",
+          "type": "Keyway",
+          "mating_part": "Key_GB1096_10x70",
+          "role": "Keyway_Slot",
+          "clearance_mm": 0.01
+        }
+      ]
+    },
+    {
+      "feat_id": "F_03",
+      "type": "PlanarFace",
+      "is_internal": null,
+      "area_mm2": 8200.0,
+      "normal": [-1.0, 0.0, 0.0],
+      "centroid_mm": [0.0, 0.0, 0.0],
+      "feature_name": "左侧定位端面",
+      "machining_priority": "B_Primary_Datum",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Touch",
+          "mating_part": "Shaft_Collar",
+          "role": "Main_Mounting_Face",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_04",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 109.87,
+      "depth_mm": 11.8,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [5.9, 0.0, 0.0],
+      "feature_name": "链轮齿根圆柱 Ø109.87 h11",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    },
+    {
+      "feat_id": "F_05",
+      "type": "OverallEnvelope",
+      "is_internal": false,
+      "diameter_mm": 132.0,
+      "depth_mm": 73.8,
+      "feature_name": "三排链轮外包络 Ø132x73.8",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    }
+  ]
+}

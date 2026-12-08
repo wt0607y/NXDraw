@@ -47,6 +47,7 @@ description: >-
 
 ### Stage 2 · ISO GPS 工程决策与 A3 比例/排版规划
 - 阅读 [standard_isolation_iso_vs_asme.md](./references/standard_isolation_iso_vs_asme.md)、[iso_gps_decision_tree.md](./references/iso_gps_decision_tree.md)、[part_family_view_and_notes_guide.md](./references/part_family_view_and_notes_guide.md)、[syntax_and_layout.md](./references/syntax_and_layout.md) 及 [negative_cases.md](./examples/negative_cases.md)。
+- **Few-Shot 黄金案例按需检索（必做）**：先运行 [match_examples.py](./scripts/match_examples.py)（或查阅轻量索引 [examples/catalog.json](./examples/catalog.json)），按 `part_category` 与特征标签仅加载 **1–2 个最相似的黄金案例**（`expected_plan.json`）作为视图分工、基准体系、开放尺寸链与技术要求参考；**严禁一次性全量读取全部案例**，避免上下文膨胀。
 - 基于 `part_context.json` 做出工程决策，生成 `drawing_plan.json`（严格符合 [drawing_plan.schema.json](./schemas/drawing_plan.schema.json)）：
   - 3-2-1 基准选择（仅选真实功能配合面；短轴 `L/D < 0.3` 严禁单独做第一基准；孔-槽定位偏角 `< 5°~15°`）；
   - `0Ⓜ` / `Ⓜ` / `Ⓛ` / `Ⓡ` / `CZ` / `SZ` / `UZ` / `Ⓟ` / `Ⓔ` / `Ⓕ` 分配与 `MMVS` / `LMVS` 残余壁厚校核；

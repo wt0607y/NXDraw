@@ -1,0 +1,136 @@
+{
+  "nx_version": "2606",
+  "assembly_path": "Hydraulic_Valve_Asm.prt",
+  "part_name": "Cast_Valve_Body_LJT06_13",
+  "part_path": "Cast_Valve_Body_LJT06_13.prt",
+  "is_assembly_drawing": false,
+  "part_category": "Joint_Housing",
+  "material": "HT200 灰铸铁（时效处理）",
+  "surface_treatment": "时效处理，内腔清洗防锈",
+  "process": "SandCasting_CNC_Finish_Lapping",
+  "bounding_box_mm": [105.0, 81.0, 97.0],
+  "features": [
+    {
+      "feat_id": "F_01",
+      "type": "PlanarFace",
+      "is_internal": null,
+      "area_mm2": 2400.0,
+      "normal": [0.0, 0.0, -1.0],
+      "centroid_mm": [0.0, 0.0, 0.0],
+      "feature_name": "阀体底端法兰密封面",
+      "machining_priority": "B_Primary_Datum",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Touch",
+          "mating_part": "Valve_Base_Manifold",
+          "role": "Main_Mounting_Face",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_02",
+      "type": "CylindricalFace",
+      "is_internal": true,
+      "diameter_mm": 34.0,
+      "depth_mm": 23.0,
+      "is_through": false,
+      "axis": [0.0, 0.0, 1.0],
+      "centroid_mm": [0.0, 0.0, 75.0],
+      "feature_name": "阀芯精密导向孔 Ø34H6",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Valve_Spool_Guide",
+          "role": "Bearing_Bore",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_03",
+      "type": "ConicalFace",
+      "is_internal": true,
+      "diameter_mm": 20.0,
+      "half_angle_deg": 45.0,
+      "axis": [0.0, 0.0, 1.0],
+      "centroid_mm": [0.0, 0.0, 38.0],
+      "feature_name": "90° 锥形阀座密封面（配研 Ra0.8）",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Contact",
+          "mating_part": "Valve_Cone_Poppet",
+          "role": "Dynamic_Seal",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_04",
+      "type": "HolePattern",
+      "is_internal": true,
+      "diameter_mm": 9.0,
+      "depth_mm": 8.0,
+      "is_through": true,
+      "count": 4,
+      "pcd_mm": 56.0,
+      "fastener_spec": "M8",
+      "min_edge_distance_mm": 11.0,
+      "wall_evidence": { "status": "measured", "method": "fixture_geometry", "min_wall_mm": 6.5, "nominal_diameter_mm": 9.0, "neighbor_holes": [] },
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [-48.5, 0.0, 43.0],
+      "feature_name": "侧法兰 4xØ9 过孔组（PCD Ø56）",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "GeometricProximity",
+          "type": "CoaxialCylinders",
+          "mating_part": "ISO4762_M8x25",
+          "role": "Bolt_Clearance",
+          "clearance_mm": 0.5
+        }
+      ]
+    },
+    {
+      "feat_id": "F_05",
+      "type": "ThreadedHolePattern",
+      "is_internal": true,
+      "diameter_mm": 5.0,
+      "depth_mm": 10.0,
+      "is_through": true,
+      "count": 4,
+      "pcd_mm": 65.0,
+      "fastener_spec": "M6",
+      "min_edge_distance_mm": 8.0,
+      "wall_evidence": { "status": "measured", "method": "fixture_geometry", "min_wall_mm": 5.0, "nominal_diameter_mm": 6.0, "neighbor_holes": [] },
+      "axis": [0.0, 0.0, 1.0],
+      "centroid_mm": [0.0, 0.0, 92.0],
+      "feature_name": "顶法兰 4xM6-7H 螺孔组（PCD Ø65）",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "FeatureSemantic",
+          "type": "SymbolicThread",
+          "mating_part": "Bonnet_Screw_M6",
+          "role": "Threaded_Hole"
+        }
+      ]
+    },
+    {
+      "feat_id": "F_06",
+      "type": "OverallEnvelope",
+      "is_internal": false,
+      "length_mm": 105.0,
+      "width_mm": 81.0,
+      "depth_mm": 97.0,
+      "feature_name": "阀体铸件外包络 105x81x97",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    }
+  ]
+}

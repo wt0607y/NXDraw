@@ -1,0 +1,221 @@
+{
+  "schema_version": "1.0",
+  "description": "Curated ISO GPS golden drafting examples (including modernized cases distilled from 《新标准机械图图集》王静 2026版, ISBN 978-7-111-80504-5). Agents MUST read this lightweight catalog in Stage 2 and load ONLY the top 1-2 matching examples for few-shot drafting guidance.",
+  "usage_hint": "Run scripts/match_examples.py --context <part_context.json> --top 2 (or match part_category + feature_tags directly).",
+  "examples": [
+    {
+      "id": "01_joint_housing",
+      "source_ref": "NXDraw Built-in Reference — Robotic Joint Housing",
+      "part_category": "Joint_Housing",
+      "feature_tags": ["bearing_bore", "spigot_short_datum", "bolt_circle_pcd", "zero_m_cz", "dowel_press", "full_section", "cnc_aluminum"],
+      "view_strategy": "端面主视图(孔系PCD+相位角) + 全剖视图(主基准面A+短止口B+6810轴承室H7 E)",
+      "datum_strategy": "主贴合法兰面作 A（先定向）+ 短止口作次基准 B（防短轴摇摆）",
+      "key_takeaways": [
+        "6810 轴承室 Ø62H7 E 与 2x 压装定位销孔 Ø4H7 E 属红线特征，禁用 0M/M",
+        "8xM4 通孔优先 0M + CZ，MMVS=4.2 > 4.0 且校核 LMC 残余壁厚"
+      ],
+      "legacy_to_iso_upgrades": [],
+      "context_path": "examples/01_joint_housing/input_context.json",
+      "plan_path": "examples/01_joint_housing/expected_plan.json"
+    },
+    {
+      "id": "02_robot_leg_link",
+      "source_ref": "NXDraw Built-in Reference — Robot Leg Link",
+      "part_category": "Robot_Link",
+      "feature_tags": ["dual_bearing_bore", "center_distance_ted", "long_link", "parallel_bores", "cnc_aluminum"],
+      "view_strategy": "主视图(双孔中心距TED+外形总长) + 剖视图(轴承室深度与基准面A)",
+      "datum_strategy": "大安装面作 A + 主轴承孔作 B + 辅助定位锁定 Rz",
+      "key_takeaways": [
+        "双端轴承孔中心距必须用方框 TED + 独立位置度控制（严禁直接给孔距加 ± 公差）",
+        "轴承孔强制 ISO 286 H7 + E，严禁叠加 M"
+      ],
+      "legacy_to_iso_upgrades": [],
+      "context_path": "examples/02_robot_leg_link/input_context.json",
+      "plan_path": "examples/02_robot_leg_link/expected_plan.json"
+    },
+    {
+      "id": "03_mounting_plate",
+      "source_ref": "NXDraw Built-in Reference — Rectangular Mounting Plate",
+      "part_category": "Mounting_Plate",
+      "feature_tags": ["rectangular_hole_grid", "threaded_hole_pattern", "zero_m_cz", "flat_plate", "dowel_press"],
+      "view_strategy": "主视图(矩形网格孔系TED CoordX/CoordY) + 侧视图(板厚与盲孔深度)",
+      "datum_strategy": "底安装大面作 A + 定位销孔作 B/C",
+      "key_takeaways": [
+        "矩形阵列通孔用 CoordX/CoordY TED + 0M + CZ；螺纹孔严禁 0M，改用非零位置度 + M"
+      ],
+      "legacy_to_iso_upgrades": [],
+      "context_path": "examples/03_mounting_plate/input_context.json",
+      "plan_path": "examples/03_mounting_plate/expected_plan.json"
+    },
+    {
+      "id": "04_stepped_shaft",
+      "source_ref": "《新标准机械图图集》(2026版, ISBN 978-7-111-80504-5) 1.3-17 传动轴 LJT03.17",
+      "part_category": "Shaft_Flange",
+      "feature_tags": ["stepped_shaft", "common_datum_AB", "bearing_journal", "keyway_slot", "undercut_detail_4to1", "open_axial_chain", "runout", "threaded_end_hole", "dowel_press"],
+      "view_strategy": "水平加工位置主视图 + 键槽移出断面 + 4:1 砂轮越程槽局部放大",
+      "datum_strategy": "双 Ø35k6 E 轴承轴颈共建 ISO 5459 公共基准轴线 A-B",
+      "key_takeaways": [
+        "两侧 Ø34 退刀台肩故意留空不标长度，避免与总长 400 构成封闭轴向尺寸链",
+        "轴端 Ø28k7 E / Ø25h6 E 相对公共基准 A-B 优先采用圆跳动 ↗ 替代传统同轴度 ◎"
+      ],
+      "legacy_to_iso_upgrades": [
+        "旧 GB/T 1804-2000-m / GB/T 1184-1996-K -> ISO 22081:2021 (⌓ 0.2 | A-B, ±0.2 mm)",
+        "传统同轴度 ◎ -> 现代 ISO GPS 径向圆跳动 ↗"
+      ],
+      "context_path": "examples/04_stepped_shaft/input_context.json",
+      "plan_path": "examples/04_stepped_shaft/expected_plan.json"
+    },
+    {
+      "id": "05_thin_wall_cover",
+      "source_ref": "NXDraw ISO 10579-NR Reference — Thin-Wall End Cap",
+      "part_category": "End_Cap",
+      "feature_tags": ["thin_wall", "non_rigid_free_state", "size_modifier_SA_F", "unequal_profile_UZ", "all_around", "bolt_circle_pcd", "zero_m_cz"],
+      "view_strategy": "端面主视图(6xM5 0M+CZ 孔系) + 全剖视图(非刚性止口 (SA)Ⓕ + 外罩全周 UZ 轮廓度)",
+      "datum_strategy": "螺栓压紧贴合面作约束态基准 A + 短止口作次基准 B",
+      "key_takeaways": [
+        "非刚性薄壁件须在技术要求声明 ISO 10579-NR 压紧约束条件，自由态特征显式标 Ⓕ 与 (SA)",
+        "防干涉轮廓用全周面轮廓度 + ISO 1101 不等分布公差带 UZ（严禁混用 ASME Ⓤ）"
+      ],
+      "legacy_to_iso_upgrades": [],
+      "context_path": "examples/05_thin_wall_cover/input_context.json",
+      "plan_path": "examples/05_thin_wall_cover/expected_plan.json"
+    },
+    {
+      "id": "06_gearbox_housing",
+      "source_ref": "NXDraw ISO 5459/5458 Reference — Die-Cast Dual-Stage Gearbox",
+      "part_category": "Joint_Housing",
+      "feature_tags": ["stepped_section", "datum_targets_A1A2A3", "secondary_stacked_fcf", "die_casting", "dual_bearing_bore", "center_distance_ted"],
+      "view_strategy": "俯视主视图(基准目标A1/A2/A3 + 阶梯剖切路径 + 双独立框格) + 阶梯剖视图(一次剖开错位两级轴承室)",
+      "datum_strategy": "铸件三点圆区基准目标 A1/A2/A3 定义基准 A + 销孔 B + 输入轴承轴线 C",
+      "key_takeaways": [
+        "错位多孔箱体采用 SteppedSection 阶梯剖一次表达",
+        "孔组对整体与组内精定位采用 ISO 双独立叠放框格（严禁使用 ASME 单符号 CompositeFrame）"
+      ],
+      "legacy_to_iso_upgrades": [],
+      "context_path": "examples/06_gearbox_housing/input_context.json",
+      "plan_path": "examples/06_gearbox_housing/expected_plan.json"
+    },
+    {
+      "id": "07_reducer_subassembly",
+      "source_ref": "NXDraw A3_ASM_58 Reference — Harmonic Joint Subassembly",
+      "part_category": "Assembly",
+      "feature_tags": ["assembly_drawing", "balloons", "parts_list", "assembly_fit_callout", "runout", "full_section"],
+      "view_strategy": "装配端面视图(序号球标 1~5 + 安装外径) + 全剖装配视图(Ø62 H7/k6 配合关系 + 总高)",
+      "datum_strategy": "整机安装底面作装配基准 A，检验输出法兰跳动与回程间隙",
+      "key_takeaways": [
+        "装配图模板 A3_ASM_58 采用 Entire Part 引用集，包含球标、明细栏、装配配合代号与拧紧力矩要求"
+      ],
+      "legacy_to_iso_upgrades": [],
+      "context_path": "examples/07_reducer_subassembly/input_context.json",
+      "plan_path": "examples/07_reducer_subassembly/expected_plan.json"
+    },
+    {
+      "id": "08_cylindrical_spur_gear",
+      "source_ref": "《新标准机械图图集》(2026版, ISBN 978-7-111-80504-5) 1.1-1 圆柱直齿轮 LJT01.01",
+      "part_category": "Shaft_Flange",
+      "feature_tags": ["spur_gear", "gear_parameter_table", "bore_datum_A", "keyway_slot", "face_runout", "open_axial_chain", "heat_treatment"],
+      "view_strategy": "水平全剖主视图(轮齿不画剖面线+开放轴向链) + 简化端面视图(仅画轮毂/基准孔/键槽)",
+      "datum_strategy": "Ø25H7 E 基准内孔（L/D=1.0）作为旋转第一基准轴线 A",
+      "key_takeaways": [
+        "齿宽 15 与轮毂总长 25 给定，右侧 10mm 轮毂伸出量故意留空避免封闭链",
+        "两侧端面相对基准孔 A 标端面圆跳动 0.025，8 JS9 键槽标对称度 0.01 | A，齿轮参数与检验公差汇总写入技术要求/参数表"
+      ],
+      "legacy_to_iso_upgrades": [
+        "旧 GB/T 1804-2000-m / GB/T 1184-1996-K -> ISO 22081:2021 (⌓ 0.2 | A, ±0.15 mm)",
+        "基准孔 Ø25(+0.021/0) 显式补全 H7 + 包容要求 E"
+      ],
+      "context_path": "examples/08_cylindrical_spur_gear/input_context.json",
+      "plan_path": "examples/08_cylindrical_spur_gear/expected_plan.json"
+    },
+    {
+      "id": "09_bevel_gear_shaft",
+      "source_ref": "《新标准机械图图集》(2026版, ISBN 978-7-111-80504-5) 1.3-21 锥齿轮轴 LJT03.21",
+      "part_category": "Shaft_Flange",
+      "feature_tags": ["bevel_gear_shaft", "stepped_shaft", "common_datum_AB", "conical_face", "bearing_journal", "keyway_slot", "runout", "open_axial_chain", "carburizing_hrc"],
+      "view_strategy": "水平主视图(局部剖齿+开放轴向链+顶锥/背面跳动) + 键槽移出断面",
+      "datum_strategy": "双 Ø45k5 E 轴承轴颈共建公共基准轴线 A-B（升级原图单轴承基准 A）",
+      "key_takeaways": [
+        "中间 Ø42 退刀段与右轴承档长度不参与封闭链，保证总长 265 与安装距 120.179 清晰无冲突",
+        "锥齿轮背面定位台肩端面跳动 0.01 与顶锥面跳动 0.025 统一基准 A-B，20CrMnTi 渗碳淬火 58~64 HRC + 磷化处理"
+      ],
+      "legacy_to_iso_upgrades": [
+        "单轴承基准 A -> 双轴承档公共基准 A-B（ISO 5459）",
+        "旧 GB/T 1804-2000-m / GB/T 1184-1996-K -> ISO 22081:2021 (⌓ 0.2 | A-B, ±0.2 mm)"
+      ],
+      "context_path": "examples/09_bevel_gear_shaft/input_context.json",
+      "plan_path": "examples/09_bevel_gear_shaft/expected_plan.json"
+    },
+    {
+      "id": "10_triplex_sprocket",
+      "source_ref": "《新标准机械图图集》(2026版, ISBN 978-7-111-80504-5) 1.4-7 多排链轮 LJT04.07",
+      "part_category": "Shaft_Flange",
+      "feature_tags": ["sprocket_disc", "bore_datum_A", "keyway_slot", "runout", "reference_closing_dim", "heat_treatment"],
+      "view_strategy": "水平全剖主视图(三排齿剖面+参考总宽) + 简化端面视图(局部画 2~3 齿标节距与 18° 齿距角)",
+      "datum_strategy": "长安装孔 Ø40H8 E（L/D=1.85）作第一基准轴线 A",
+      "key_takeaways": [
+        "三排排距 31+31 与单排齿宽 11.8 之和恰等于 73.8，现代 ISO 规范将总宽 (73.8) 设为参考尺寸以彻底破除封闭链",
+        "左端面与齿根圆均相对孔轴线 A 标圆跳动 0.12"
+      ],
+      "legacy_to_iso_upgrades": [
+        "原图 31+31+11.8=73.8 潜在封闭链 -> 总宽 (73.8) 标记为参考尺寸 is_reference=true",
+        "旧 GB/T 1804-2000-c / GB/T 1184-1996-L -> ISO 22081:2021 (⌓ 0.3 | A, ±0.25 mm)"
+      ],
+      "context_path": "examples/10_triplex_sprocket/input_context.json",
+      "plan_path": "examples/10_triplex_sprocket/expected_plan.json"
+    },
+    {
+      "id": "11_cast_iron_bracket",
+      "source_ref": "《新标准机械图图集》(2026版, ISBN 978-7-111-80504-5) 1.5-11 支架 LJT05.11",
+      "part_category": "Robot_Link",
+      "feature_tags": ["cast_bracket", "fork_bracket", "rib_unhatched", "counterbore_pattern", "zero_m_cz", "perpendicularity", "center_distance_ted", "sand_casting"],
+      "view_strategy": "工作位置主视图(局部剖+移出T形肋断面) + 左视图(底座2xØ15锪平孔0M+CZ与上部套筒)",
+      "datum_strategy": "底座水平定位台肩作基准 A + 背面垂直安装面作次基准 B（⊥ 0.05 | A）",
+      "key_takeaways": [
+        "上部 Ø20H7 E 导杆孔位置由 [60]/[80] TED + 独立位置度 Ø0.1 | A | B 控制",
+        "底座 2xM12 锪平孔升级 0M + CZ；纵向剖切肋板不画剖面线，T 形肋用移出断面表达"
+      ],
+      "legacy_to_iso_upgrades": [
+        "原图自由公差坐标 60/80 -> 方框 TED [60]/[80] + 位置度 Ø0.1 | A | B",
+        "底座 2xØ15 锪平孔 -> 0M + CZ；旧 GB/T 1804-c/1184-L -> ISO 22081:2021"
+      ],
+      "context_path": "examples/11_cast_iron_bracket/input_context.json",
+      "plan_path": "examples/11_cast_iron_bracket/expected_plan.json"
+    },
+    {
+      "id": "12_cast_valve_body",
+      "source_ref": "《新标准机械图图集》(2026版, ISBN 978-7-111-80504-5) 1.6-13 阀体 LJT06.13",
+      "part_category": "Joint_Housing",
+      "feature_tags": ["valve_body", "conical_seal_seat", "sand_casting", "bolt_circle_pcd", "zero_m_cz", "threaded_hole_pattern", "dynamic_seal", "full_section"],
+      "view_strategy": "全剖主视图(Ø34H6导向孔+90°锥阀座+错高进出油口) + 俯视图(顶法兰4xM6 PCD Ø65) + 侧视图(侧法兰4xØ9 PCD Ø56)",
+      "datum_strategy": "底法兰密封面作 A + 阀芯导向孔 Ø34H6 E 作 B（⊥ Ø0.02 | A），控制 90° 锥座跳动",
+      "key_takeaways": [
+        "弥补原图全图无几何公差框格的缺陷：明确给导向孔加 ⊥ Ø0.02 | A，90° 配研锥阀座（Ra0.8）加 ↗ 0.02 | B",
+        "侧法兰 4xM8 过孔升级 0M + CZ；顶法兰 4xM6-7H 螺纹孔采用非零位置度 Ø0.2 M + CZ"
+      ],
+      "legacy_to_iso_upgrades": [
+        "原图缺失基准与几何公差 -> 补全 A/B 基准体系、导向孔垂直度与锥阀座圆跳动",
+        "旧 GB/T 1804-m/1184-K -> ISO 22081:2021 (⌓ 0.3 | A | B, ±0.2 mm)"
+      ],
+      "context_path": "examples/12_cast_valve_body/input_context.json",
+      "plan_path": "examples/12_cast_valve_body/expected_plan.json"
+    },
+    {
+      "id": "13_cross_axis_gearbox",
+      "source_ref": "《新标准机械图图集》(2026版, ISBN 978-7-111-80504-5) 1.6-25 箱体 LJT06.25",
+      "part_category": "Joint_Housing",
+      "feature_tags": ["cross_axis_gearbox", "stepped_section", "coaxial_bores", "perpendicularity", "sand_casting", "rectangular_hole_grid", "zero_m_cz", "bearing_bore"],
+      "view_strategy": "俯视主视图(底座4xØ8.5 0M+CZ + 阶梯剖切线A-A) + 阶梯全剖A-A(错位Ø48H7与Ø35J7) + 侧向全剖B-B(正交轴系Ø40J7/Ø35J7)",
+      "datum_strategy": "箱体底面作 A + 正交轴系右轴承孔 Ø35J7 E 作 B + 上部主轴轴承孔 Ø35J7 E 作 C",
+      "key_takeaways": [
+        "统一修正 2026 版原图轴承盖螺孔分度圆 Ø42 vs Ø44 不一致笔误（统一为 Ø44）",
+        "全部精密轴承孔（Ra 0.8，H7/J7 E）红线禁用 M；底座 4xM8 通孔升级 0M + CZ"
+      ],
+      "legacy_to_iso_upgrades": [
+        "统一原图轴承盖螺孔分度圆 Ø42/Ø44 矛盾并补齐底面基准 A",
+        "旧 GB/T 1804-m/1184-K -> ISO 22081:2021 (⌓ 0.3 | A | B | C, ±0.2 mm)"
+      ],
+      "context_path": "examples/13_cross_axis_gearbox/input_context.json",
+      "plan_path": "examples/13_cross_axis_gearbox/expected_plan.json"
+    }
+  ]
+}

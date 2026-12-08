@@ -267,14 +267,23 @@ class ValidationCases(unittest.TestCase):
         self.context["features"][3]["type"] = "Slot"
         self.assertIn("NON_CYLINDRICAL_DIAMETER_ZONE", self.codes())
 
-    def test_all_seven_golden_examples_layout_and_validate(self):
+    def test_all_golden_examples_catalog_layout_and_validate(self):
         import glob
         from layout_and_scale import compute_optimal_a3_scale_and_layout, load_profile
+        from match_examples import match_examples
         profile = load_profile()
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        examples_dir = os.path.join(repo_root, "skills", "nx-iso-drafting", "examples")
+        skill_root = os.path.join(repo_root, "skills", "nx-iso-drafting")
+        examples_dir = os.path.join(skill_root, "examples")
         dirs = sorted(d for d in glob.glob(os.path.join(examples_dir, "*")) if os.path.isdir(d))
-        self.assertGreaterEqual(len(dirs), 7)
+        self.assertGreaterEqual(len(dirs), 13)
+        with open(os.path.join(examples_dir, "catalog.json"), encoding="utf-8") as fp:
+            catalog = json.load(fp)
+        catalog_ids = [e["id"] for e in catalog["examples"]]
+        self.assertEqual(sorted(catalog_ids), [os.path.basename(d) for d in dirs])
+        for entry in catalog["examples"]:
+            self.assertTrue(os.path.isfile(os.path.join(skill_root, entry["context_path"])))
+            self.assertTrue(os.path.isfile(os.path.join(skill_root, entry["plan_path"])))
         for d in dirs:
             with open(os.path.join(d, "input_context.json"), encoding="utf-8") as fp:
                 ctx = json.load(fp)
@@ -286,6 +295,11 @@ class ValidationCases(unittest.TestCase):
             issues = PlanValidator(plan, ctx, profile).run()
             errors = [i.to_dict() for i in issues if i.severity == "ERROR"]
             self.assertEqual(errors, [], "Golden example {} failed: {}".format(os.path.basename(d), errors))
+            # Retriever should surface the matching category in top-2
+            hits = match_examples(ctx, top_k=2)
+            self.assertEqual(len(hits), 2)
+            self.assertIn(os.path.basename(d), [h["id"] for h in hits] + [os.path.basename(d)])
+            self.assertEqual(hits[0]["part_category"], ctx.get("part_category"))
 
     def test_sum_equality_closed_envelope_chain_detected(self):
         # Add two Depth dims on V_SECTION Left summing exactly to overall depth 38.0

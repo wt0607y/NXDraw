@@ -30,10 +30,12 @@ jobs:
           from validate_plan import PlanValidator
           profile = load_profile("skills/nx-iso-drafting/config/drafting_profile.json")
           examples = sorted(glob.glob("skills/nx-iso-drafting/examples/*"))
-          assert len(examples) >= 7, f"Expected >=7 golden examples, found {len(examples)}"
-          for d in examples:
-              if not os.path.isdir(d):
-                  continue
+          dirs = [d for d in examples if os.path.isdir(d)]
+          assert len(dirs) >= 13, f"Expected >=13 golden examples, found {len(dirs)}"
+          with open("skills/nx-iso-drafting/examples/catalog.json", encoding="utf-8") as fp:
+              catalog = json.load(fp)
+          assert sorted(e["id"] for e in catalog["examples"]) == [os.path.basename(d) for d in dirs]
+          for d in dirs:
               with open(os.path.join(d, "input_context.json"), encoding="utf-8") as fp:
                   ctx = json.load(fp)
               with open(os.path.join(d, "expected_plan.json"), encoding="utf-8") as fp:

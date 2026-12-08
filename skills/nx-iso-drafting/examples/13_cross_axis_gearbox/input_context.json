@@ -1,0 +1,153 @@
+{
+  "nx_version": "2606",
+  "assembly_path": "Cross_Axis_Gearbox_Asm.prt",
+  "part_name": "Cross_Axis_Housing_LJT06_25",
+  "part_path": "Cross_Axis_Housing_LJT06_25.prt",
+  "is_assembly_drawing": false,
+  "part_category": "Joint_Housing",
+  "material": "HT200 灰铸铁（人工时效处理）",
+  "surface_treatment": "人工时效处理，非加工面涂防锈底漆",
+  "process": "SandCasting_CNC_Boring",
+  "bounding_box_mm": [142.0, 134.0, 122.0],
+  "features": [
+    {
+      "feat_id": "F_01",
+      "type": "PlanarFace",
+      "is_internal": null,
+      "area_mm2": 6200.0,
+      "normal": [0.0, 0.0, -1.0],
+      "centroid_mm": [0.0, 0.0, 0.0],
+      "feature_name": "箱体底端安装基面",
+      "machining_priority": "B_Primary_Datum",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Touch",
+          "mating_part": "Gearbox_Base_Plate",
+          "role": "Main_Mounting_Face",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_02",
+      "type": "CylindricalFace",
+      "is_internal": true,
+      "diameter_mm": 35.0,
+      "depth_mm": 18.0,
+      "is_through": true,
+      "axis": [0.0, 1.0, 0.0],
+      "centroid_mm": [0.0, 60.0, 52.0],
+      "feature_name": "正交轴系右轴承孔 Ø35 J7（基准 B）",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Bearing_6003_CrossR",
+          "role": "Bearing_Bore",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_03",
+      "type": "CylindricalFace",
+      "is_internal": true,
+      "diameter_mm": 40.0,
+      "depth_mm": 18.0,
+      "is_through": true,
+      "axis": [0.0, 1.0, 0.0],
+      "centroid_mm": [0.0, -60.0, 52.0],
+      "feature_name": "正交轴系左同轴轴承孔 Ø40 J7",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Bearing_6203_CrossL",
+          "role": "Bearing_Bore",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_04",
+      "type": "CylindricalFace",
+      "is_internal": true,
+      "diameter_mm": 48.0,
+      "depth_mm": 33.0,
+      "is_through": false,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [-50.0, -30.0, 62.0],
+      "feature_name": "横向错位大轴承孔 Ø48 H7",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Bearing_6204_Offset",
+          "role": "Bearing_Bore",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_05",
+      "type": "CylindricalFace",
+      "is_internal": true,
+      "diameter_mm": 35.0,
+      "depth_mm": 18.0,
+      "is_through": true,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [55.0, 0.0, 92.0],
+      "feature_name": "上部主轴右轴承孔 Ø35 J7（基准 C）",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Bearing_6003_UpperR",
+          "role": "Bearing_Bore",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_06",
+      "type": "HolePattern",
+      "is_internal": true,
+      "diameter_mm": 8.5,
+      "depth_mm": 11.0,
+      "is_through": true,
+      "count": 4,
+      "fastener_spec": "M8",
+      "min_edge_distance_mm": 10.0,
+      "wall_evidence": { "status": "measured", "method": "fixture_geometry", "min_wall_mm": 5.75, "nominal_diameter_mm": 8.5, "neighbor_holes": [] },
+      "axis": [0.0, 0.0, 1.0],
+      "centroid_mm": [0.0, 0.0, 5.5],
+      "feature_name": "底座 4xØ8.5 安装通孔组（100x104）",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "GeometricProximity",
+          "type": "CoaxialCylinders",
+          "mating_part": "ISO4762_M8x30",
+          "role": "Bolt_Clearance",
+          "clearance_mm": 0.25
+        }
+      ]
+    },
+    {
+      "feat_id": "F_07",
+      "type": "OverallEnvelope",
+      "is_internal": false,
+      "length_mm": 142.0,
+      "width_mm": 134.0,
+      "depth_mm": 122.0,
+      "feature_name": "正交箱体包络 142x134x122",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    }
+  ]
+}

@@ -1,0 +1,143 @@
+{
+  "nx_version": "2606",
+  "assembly_path": "Bevel_Gearbox_Asm.prt",
+  "part_name": "Bevel_Gear_Shaft_LJT03_21",
+  "part_path": "Bevel_Gear_Shaft_LJT03_21.prt",
+  "is_assembly_drawing": false,
+  "part_category": "Shaft_Flange",
+  "material": "20CrMnTi（渗碳淬火 58~64 HRC）",
+  "surface_treatment": "齿面渗碳淬火 58~64 HRC，磷化处理 0.005~0.01 mm",
+  "process": "CNC_Turning_GearCutting_Grinding",
+  "bounding_box_mm": [265.0, 80.13, 80.13],
+  "features": [
+    {
+      "feat_id": "F_01",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 45.0,
+      "depth_mm": 25.0,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [122.5, 0.0, 0.0],
+      "feature_name": "左轴承轴颈 Ø45(+0.013/+0.002)",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Taper_Roller_Bearing_L",
+          "role": "Bearing_Shaft",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_02",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 45.0,
+      "depth_mm": 25.0,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [175.0, 0.0, 0.0],
+      "feature_name": "右轴承轴颈 Ø45(+0.013/+0.002)",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Concentric",
+          "mating_part": "Taper_Roller_Bearing_R",
+          "role": "Bearing_Shaft",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_03",
+      "type": "CylindricalFace",
+      "is_internal": false,
+      "diameter_mm": 35.0,
+      "depth_mm": 60.0,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [30.0, 0.0, 0.0],
+      "feature_name": "输入端轴颈 Ø35(+0.050/+0.034)",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "GeometricProximity",
+          "type": "CoaxialCylinders",
+          "mating_part": "Input_Flange_Hub",
+          "role": "Precision_Spigot",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_04",
+      "type": "Slot",
+      "is_internal": true,
+      "width_mm": 10.0,
+      "length_mm": 50.0,
+      "depth_mm": 5.0,
+      "centroid_mm": [28.0, 15.0, 0.0],
+      "feature_name": "输入端平键槽 10x50",
+      "machining_priority": "C_Clearance_Assembly",
+      "mating_constraints": [
+        {
+          "source": "FeatureSemantic",
+          "type": "Keyway",
+          "mating_part": "Key_GB1096_10x50",
+          "role": "Keyway_Slot",
+          "clearance_mm": 0.01
+        }
+      ]
+    },
+    {
+      "feat_id": "F_05",
+      "type": "PlanarFace",
+      "is_internal": null,
+      "area_mm2": 1850.0,
+      "normal": [-1.0, 0.0, 0.0],
+      "centroid_mm": [232.0, 0.0, 0.0],
+      "feature_name": "锥齿轮大端背面定位台肩面",
+      "machining_priority": "B_Primary_Datum",
+      "mating_constraints": [
+        {
+          "source": "AssemblyConstraint",
+          "type": "Touch",
+          "mating_part": "Adjust_Shim_Ring",
+          "role": "Main_Mounting_Face",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_06",
+      "type": "ConicalFace",
+      "is_internal": false,
+      "diameter_mm": 80.13,
+      "half_angle_deg": 20.817,
+      "axis": [1.0, 0.0, 0.0],
+      "centroid_mm": [248.0, 0.0, 0.0],
+      "feature_name": "直齿锥齿轮顶锥面 Ø80.13",
+      "machining_priority": "A_Critical_Fit",
+      "mating_constraints": [
+        {
+          "source": "FeatureSemantic",
+          "type": "GearMesh",
+          "mating_part": "Mating_Bevel_Gear_z59",
+          "role": "Gear_Center",
+          "clearance_mm": 0.0
+        }
+      ]
+    },
+    {
+      "feat_id": "F_07",
+      "type": "OverallEnvelope",
+      "is_internal": false,
+      "diameter_mm": 80.13,
+      "depth_mm": 265.0,
+      "feature_name": "锥齿轮轴外包络 Ø80.13x265",
+      "machining_priority": "D_General",
+      "mating_constraints": []
+    }
+  ]
+}

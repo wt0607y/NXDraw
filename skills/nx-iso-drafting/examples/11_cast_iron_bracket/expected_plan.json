@@ -1,0 +1,285 @@
+{
+  "part_name": "Cast_Bracket_LJT05_11",
+  "part_category": "Robot_Link",
+  "master_model_mode": true,
+  "template_kind": "A3_PART_58",
+  "sheet_size": "A3",
+  "standard": "ISO 8015 / ISO 1101 / ISO 2692 / ISO 5458 / ISO 5459 / ISO 14405-1 / ISO 22081:2021",
+  "projection_method": "ISO_FIRST_ANGLE",
+  "general_tolerance": {
+    "standard": "ISO 22081:2021",
+    "general_profile_mm": 0.5,
+    "general_size_tol_mm": 0.3,
+    "profile_datums": ["A", "B"]
+  },
+  "sheet_scale": "1:1",
+  "views": [
+    {
+      "view_id": "V_FRONT",
+      "type": "Front",
+      "projection_direction": [0, -1, 0],
+      "parent_view_id": null,
+      "section_through_feat_id": null,
+      "local_scale": null,
+      "purpose": "主视图（工作位置）表达 T 形斜臂、底座定位台肩 A、背面安装面 B 与上部夹紧孔 Ø20 坐标 [60]/[80]"
+    },
+    {
+      "view_id": "V_SIDE",
+      "type": "Side",
+      "projection_direction": [1, 0, 0],
+      "parent_view_id": "V_FRONT",
+      "section_through_feat_id": null,
+      "local_scale": null,
+      "purpose": "左视图表达底座 82 宽、2xØ15 锪平孔 0M+CZ 与上部 50 宽套筒"
+    }
+  ],
+  "datums": [
+    {
+      "datum_label": "A",
+      "feat_id": "F_01",
+      "attach_target": "SURFACE_EDGE",
+      "dof_constrained": ["Tz", "Rx", "Ry"],
+      "view_id": "V_FRONT",
+      "reason": "底座水平定位止口台肩面作为基准 A（对应原图基准 B 升级为主基准 A）"
+    },
+    {
+      "datum_label": "B",
+      "feat_id": "F_02",
+      "attach_target": "SURFACE_EDGE",
+      "dof_constrained": ["Tx", "Rz"],
+      "view_id": "V_FRONT",
+      "reason": "底座背面垂直贴合安装面作为次基准 B（受 ⊥ 0.05 | A 控制）"
+    }
+  ],
+  "dimensions": [
+    {
+      "dim_id": "D_01",
+      "feat_id": "F_03",
+      "dim_type": "Diameter",
+      "nominal": 20.0,
+      "upper_tol": 0.021,
+      "lower_tol": 0.0,
+      "iso_fit_code": "H7",
+      "modifier": "E",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Top",
+      "note": "上部导杆夹紧孔 Ø20 H7 E"
+    },
+    {
+      "dim_id": "D_02",
+      "feat_id": "F_03",
+      "reference_feat_id": "F_02",
+      "dim_type": "CoordX",
+      "nominal": 60.0,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": true,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Top",
+      "note": "夹紧孔轴线距背面基准 B 的理论正确距离 [60]"
+    },
+    {
+      "dim_id": "D_03",
+      "feat_id": "F_03",
+      "reference_feat_id": "F_01",
+      "dim_type": "CoordY",
+      "nominal": 80.0,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": true,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Left",
+      "note": "夹紧孔轴线距台肩基准 A 的理论正确高度 [80]"
+    },
+    {
+      "dim_id": "D_04",
+      "feat_id": "F_04",
+      "dim_type": "Diameter",
+      "nominal": 14.0,
+      "upper_tol": 1.0,
+      "lower_tol": 0.0,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "count_prefix": 2,
+      "view_id": "V_SIDE",
+      "quadrant_hint": "Bottom",
+      "note": "2xM12 安装通孔 0M 方案（MMVS=14.0 > 12.0，锪平 Ø28 深度 3mm）"
+    },
+    {
+      "dim_id": "D_05",
+      "feat_id": "F_04",
+      "dim_type": "Depth",
+      "nominal": 3.0,
+      "upper_tol": 0.3,
+      "lower_tol": 0.0,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Bottom",
+      "note": "底座锪平沉孔深度 3mm"
+    },
+    {
+      "dim_id": "D_06",
+      "feat_id": "F_04",
+      "dim_type": "CoordX",
+      "nominal": 40.0,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": true,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_SIDE",
+      "quadrant_hint": "Bottom",
+      "note": "2x 安装孔中心距 TED [40]"
+    },
+    {
+      "dim_id": "D_07",
+      "feat_id": "F_05",
+      "dim_type": "Thread",
+      "nominal": 10.0,
+      "upper_tol": null,
+      "lower_tol": null,
+      "iso_fit_code": "6H",
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": false,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Right",
+      "note": "上部夹紧耳 M10-6H 锁紧螺纹孔"
+    },
+    {
+      "dim_id": "D_08",
+      "feat_id": "F_06",
+      "dim_type": "OverallEnvelope",
+      "nominal": 98.0,
+      "upper_tol": 0.5,
+      "lower_tol": -0.5,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": true,
+      "view_id": "V_FRONT",
+      "quadrant_hint": "Bottom",
+      "note": "支架前后总长 98mm"
+    },
+    {
+      "dim_id": "D_09",
+      "feat_id": "F_06",
+      "dim_type": "OverallEnvelope",
+      "nominal": 82.0,
+      "upper_tol": 0.5,
+      "lower_tol": -0.5,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": true,
+      "view_id": "V_SIDE",
+      "quadrant_hint": "Top",
+      "note": "底座总宽 82mm"
+    },
+    {
+      "dim_id": "D_10",
+      "feat_id": "F_06",
+      "dim_type": "OverallEnvelope",
+      "nominal": 137.5,
+      "upper_tol": 0.5,
+      "lower_tol": -0.5,
+      "iso_fit_code": null,
+      "modifier": "NONE",
+      "is_ted": false,
+      "is_reference": false,
+      "is_envelope": true,
+      "view_id": "V_SIDE",
+      "quadrant_hint": "Right",
+      "note": "支架总高 137.5mm"
+    }
+  ],
+  "gdt_frames": [
+    {
+      "gdt_id": "G_01",
+      "feat_id": "F_02",
+      "symbol": "Perpendicularity",
+      "attach_target": "SURFACE_OR_EDGE",
+      "diameter_zone": false,
+      "tolerance_value": 0.05,
+      "zone_modifier": "NONE",
+      "combined_zone": false,
+      "projected_zone_height_mm": null,
+      "datums": [
+        { "label": "A", "modifier": "NONE" }
+      ],
+      "view_id": "V_FRONT",
+      "mmvs_check": "背面垂直安装面 B 对定位台肩 A 的垂直度 0.05mm（直接传承原图要求）"
+    },
+    {
+      "gdt_id": "G_02",
+      "feat_id": "F_03",
+      "symbol": "Position",
+      "attach_target": "DIMENSION_LINE",
+      "dimension_id": "D_01",
+      "diameter_zone": true,
+      "tolerance_value": 0.1,
+      "zone_modifier": "NONE",
+      "combined_zone": false,
+      "projected_zone_height_mm": null,
+      "datums": [
+        { "label": "A", "modifier": "NONE" },
+        { "label": "B", "modifier": "NONE" }
+      ],
+      "related_ted_dim_ids": ["D_02", "D_03"],
+      "view_id": "V_FRONT",
+      "mmvs_check": "导杆孔 Ø20H7 相对基准 A|B 的独立位置度 Ø0.1mm"
+    },
+    {
+      "gdt_id": "G_03",
+      "feat_id": "F_04",
+      "symbol": "Position",
+      "attach_target": "DIMENSION_LINE",
+      "dimension_id": "D_04",
+      "diameter_zone": true,
+      "tolerance_value": 0.0,
+      "zone_modifier": "M",
+      "combined_zone": true,
+      "projected_zone_height_mm": null,
+      "datums": [
+        { "label": "B", "modifier": "NONE" },
+        { "label": "A", "modifier": "NONE" }
+      ],
+      "related_ted_dim_ids": ["D_06"],
+      "view_id": "V_SIDE",
+      "mmvs_check": "2xM12 安装通孔升级 0M+CZ：MMVS=14.0 > 12.0，LMC=15.0，最劣壁厚=18-(15+1)/2=10mm >= 1.5mm"
+    }
+  ],
+  "surface_finish": [
+    { "sf_id": "SF_01", "feat_id": "F_01", "view_id": "V_FRONT", "ra_um": 3.2, "process_note": "定位台肩面精铣" },
+    { "sf_id": "SF_02", "feat_id": "F_02", "view_id": "V_FRONT", "ra_um": 3.2, "process_note": "背面安装面精铣" },
+    { "sf_id": "SF_03", "feat_id": "F_03", "view_id": "V_FRONT", "ra_um": 3.2, "process_note": "导杆孔精镗" }
+  ],
+  "general_notes": [
+    "1. 灰铸铁 HT200 铸件不得有气孔、砂眼、裂纹及缩松等缺陷，去除浇冒口与飞边毛刺，未加工面涂防锈底漆。",
+    "2. 未注铸造圆角 R2~R3，锐边倒钝 C0.5；T 形肋板采用移出断面表达（纵向剖切肋板不画剖面线）。",
+    "3. 未注尺寸与几何公差按 ISO 22081:2021 执行：未注面轮廓度 ⌓ 0.5 | A | B，未注线性尺寸 ±0.3 mm；独立原则按 ISO 8015。"
+  ]
+}
