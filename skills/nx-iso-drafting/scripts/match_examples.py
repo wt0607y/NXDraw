@@ -11,6 +11,7 @@ Golden Example Few-Shot Retriever (match_examples.py)
 import argparse
 import json
 import os
+import sys
 from typing import Any, Dict, List, Set, Tuple
 
 
@@ -149,11 +150,16 @@ def main() -> None:
     with open(args.context, encoding="utf-8") as fp:
         context = json.load(fp)
     matches = match_examples(context, catalog_path=args.catalog, top_k=args.top)
-    print(json.dumps({
+    payload = json.dumps({
         "part_name": context.get("part_name"),
         "derived_tags": sorted(derive_tags_from_context(context)),
         "top_matches": matches,
-    }, ensure_ascii=False, indent=2))
+    }, ensure_ascii=False, indent=2) + "\n"
+    if hasattr(sys.stdout, "buffer"):
+        sys.stdout.buffer.write(payload.encode("utf-8"))
+        sys.stdout.buffer.flush()
+    else:
+        print(payload)
 
 
 if __name__ == "__main__":
