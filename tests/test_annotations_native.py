@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "nx-iso-drafting", "scripts"))
 from nx_compat import VerificationError, fit_parts, fit_enum, limits_at_measurement
-from nx_geom_map import matrix_point, choose_one, parallel_pairs
+from nx_geom_map import matrix_point, choose_one, parallel_pairs, stable_instance_chain
 from nx_annotations import (_check_shift, _extension_clearance, _frame_slot, _oriented_box,
                             _records, _resolve_datum_member_modifiers, _size_modifier_tokens, _target_dimension)
 from nx_annotations import _check_annotation_curves, _native_hole_callout, curve_inventory
@@ -20,6 +20,19 @@ from nx_sheets import pitch_circle_members
 
 
 class AnnotationContracts(unittest.TestCase):
+    def test_nested_drawing_occurrence_keeps_its_saved_instance_identity(self):
+        root = SimpleNamespace(Tag=1,Parent=None,Name="root")
+        master = SimpleNamespace(Tag=2,Parent=root,Name="master")
+        extracted = SimpleNamespace(Tag=3,Parent=root,Name="same")
+        shown = SimpleNamespace(Tag=4,Parent=master,Name="same")
+        sibling = SimpleNamespace(Tag=5,Parent=master,Name="same")
+        handles = {2:("drawing", 8, 1),3:("assembly", 4, 1),4:("ASSEMBLY", 4, 99),5:("assembly", 5, 1)}
+        uf = SimpleNamespace(Assem=SimpleNamespace(AskInstOfPartOcc=lambda tag:tag),
+                             Tag=SimpleNamespace(AskHandleFromTag=lambda tag:tag,DecomposeHandle=handles.get))
+        expected = stable_instance_chain(uf,extracted)
+        self.assertEqual(stable_instance_chain(uf,shown)[-1:],expected)
+        self.assertNotEqual(stable_instance_chain(uf,sibling)[-1:],expected)
+
     def test_native_hole_factory_requires_api_and_preserves_toleranced_size(self):
         plan = dict(dim_type="Diameter", use_hole_callout=True)
         collection = SimpleNamespace(CreateHoleCalloutDimensionBuilder=lambda _: None)

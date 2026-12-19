@@ -41,10 +41,12 @@ def patches_by_item(plan, review):
 
 def missing_items(plan, report):
     from nx_annotations import _records
+    from nx_supplemental import supplemental_ids
     read_views = {row["id"] for row in report.get("views_readback", [])}
     read_items = report.get("annotation_items", {})
     views = [view["view_id"] for view in plan.get("views", []) if view["view_id"] not in read_views]
     items = [key for _, key, _ in _records(plan) if read_items.get(key, {}).get("status") != "verified"]
+    items.extend(key for key in supplemental_ids(plan) if read_items.get(key, {}).get("status") != "verified")
     if not plan.get("views"):
         views.append("(no planned drawing views)")
     if not list(_records(plan)):
@@ -113,6 +115,7 @@ def run_build(job, report):
     from nx_notes import place_notes, reconcile_notes
     from nx_title import bind_title, title_cells, check_title
     from nx_sheets import create_sheets, sheet_plans, check_sheet_membership
+    from nx_supplemental import build_sheet_supplemental, reconcile_supplemental, supplemental_ids
 
     session = NXOpen.Session.GetSession()
     report["step"] = "master_model"
@@ -143,6 +146,8 @@ def run_build(job, report):
         patches = [patch_map[ident] for _, ident, _ in _records(subplan) if ident in patch_map]
         build_annotations(part, page_views[sid], subplan, context, placement, profile, patches, report,
                           verify_immediately=False)
+        list_plan = plan if index == 0 and (plan.get("parts_list") or {}).get("enabled") else None
+        build_sheet_supplemental(part,page_views[sid],plan,context,placement,profile,report,list_plan,patches)
     update(session, "Update drawing before saving")
     save_part(part)
     close_part(part)
@@ -161,8 +166,9 @@ def run_build(job, report):
         )
         views = reconcile_views(part, plan, context, layout, report)
         report["sheet_membership"] = check_sheet_membership(part, plan, views)
-        items = reconcile_annotations(part, views, plan, context, report)
-        expected = {ident for _, ident, _ in _records(plan)}
+        supplemental = reconcile_supplemental(part,plan,views,context,report,profile)
+        items = reconcile_annotations(part, views, plan, context, report, supplemental)
+        expected = {ident for _, ident, _ in _records(plan)}.union(supplemental_ids(plan))
         verified = {ident for ident, row in items.items() if row.get("status") == "verified"}
         if not expected or verified != expected:
             raise ValueError("Reopened drawing annotation inventory does not match the plan: "

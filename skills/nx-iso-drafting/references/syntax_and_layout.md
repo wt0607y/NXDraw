@@ -78,4 +78,6 @@ ISO 5459 基准使用以下三种附着。字框边中点与三角形之间采�
    - 倒角必须使用 `CreateChamferDimensionBuilder` 原生倒角尺寸命令；
    - 局部引线注释必须使用 `CreateDraftingNoteBuilder` 并通过 `LeaderData`（`FilledArrow`）关联几何边；
    - 孔与螺纹必须使用 `CreateHoleCalloutDimensionBuilder`（`HoleCallout`）或 `CreateRadialDimensionBuilder(IsHoleStyle=True)` + 标准 `⌴`/`↧` 符号与双行公差，禁止手写“通 沉 深”散装文本；
+
+同一物理面上的多个基准目标各自提供 `target_point_mm`。圆形、矩形目标按模型空间分别提供直径或宽高。装配球标以唯一组件实例为挂接对象。同名组件多实例时，用 `occurrence_path` 指明目标实例。明细栏必须读取 58 装配模板在图纸页上的原生表，回读自动更新的序号、零件代号、数量和材料后再验收球标。
    - **严禁**在图纸页用 `CreateLine` 手画假引线、多线拼凑假箭头或扇形填充假基准三角。

@@ -37,13 +37,15 @@ def sheet_plans(plan, layout):
         for s in (plan.get("sheets") or [])
         if isinstance(s, dict) and s.get("sheet_id") and s.get("sheet_scale")
     }
-    for sid, views in page_views(plan):
+    for index,(sid, views) in enumerate(page_views(plan)):
         selected = {v["view_id"] for v in views}
         local = dict(plan)
         local.pop("sheets", None)
         if sid in sheet_scales:
             local["sheet_scale"] = sheet_scales[sid]
         local["views"] = views
+        if index:
+            local.pop("parts_list",None)
         for group in ("datums", "dimensions", "gdt_frames", "surface_finish", "local_notes"):
             local[group] = [item for item in plan.get(group, []) if item.get("view_id") in selected
                             or (len(plan.get("sheets", [])) <= 1 and not item.get("view_id"))]

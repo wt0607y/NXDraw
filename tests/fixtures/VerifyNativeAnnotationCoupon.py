@@ -13,6 +13,7 @@ from nx_annotations import (_create_secondary_fcf, _frame, _symbol_builder, _bin
 from nx_compat import editing, item_id, native_commit, tag_item, VerificationError
 from nx_title import check_title, title_cells
 from nx_views import check_master, close_part, open_part, reconcile_views, save_part, update
+from nx_supplemental import reconcile_supplemental
 
 
 def frames(part, uf):
@@ -80,7 +81,8 @@ def main():
             plan = read_json(job['plan_path'])
             context = read_json(job['context_path'])
             previous = read_json(job['report_path'])
-            r.update(baseline=check_master(part,job['master_part_path']))
+            r.update(baseline=check_master(part,job['master_part_path'],
+                                          allow_entire_part=plan.get('template_kind')=='A3_ASM_58'))
             views = reconcile_views(part,plan,context,plan['sheet_layout'],r)
             if stage == 'raw_negative':
                 # Create an intentionally invalid, unsaved construction as a gate test.
@@ -99,7 +101,8 @@ def main():
                 finally:
                     session.UndoToMark(mark,None)
             else:
-                items = reconcile_annotations(part,views,plan,context,previous)
+                extra = reconcile_supplemental(part,plan,views,context,previous)
+                items = reconcile_annotations(part,views,plan,context,previous,extra)
                 r['verified'] = {k:v for k,v in items.items() if v['status']=='verified'}
                 r['title'] = check_title(part, title_cells(part),context,plan)
             close_part(part)

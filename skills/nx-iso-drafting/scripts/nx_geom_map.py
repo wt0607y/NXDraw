@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Resolve model faces through NX drafting curves and their actual parents."""
+import json
 import math
 import ntpath
 
@@ -43,7 +44,7 @@ def source_key(source):
 
 
 def component_chain(obj):
-    component = getattr(obj, "OwningComponent", None)
+    component = obj if hasattr(obj,"GetChildren") and hasattr(obj,"Parent") else getattr(obj,"OwningComponent",None)
     names = []
     while component is not None:
         names.append(str(component.JournalIdentifier or component.Name))
@@ -51,7 +52,26 @@ def component_chain(obj):
     return list(reversed(names))
 
 
+def stable_instance_chain(uf, component):
+    result = []
+    while component is not None and component.Parent is not None:
+        instance = uf.Assem.AskInstOfPartOcc(component.Tag)
+        require(instance, "Cannot identify native instance " + component.Name)
+        handle = uf.Tag.AskHandleFromTag(instance)
+        file_data, sub_file_id, _ = uf.Tag.DecomposeHandle(handle)
+        result.append([file_data.casefold(),int(sub_file_id)])
+        component = component.Parent
+    return list(reversed(result))
+
+
 def instance_matches(obj, source):
+    key = source.get("occurrence_instance_key")
+    if key:
+        import NXOpen.UF
+        expected = json.loads(key)
+        actual = stable_instance_chain(NXOpen.UF.UFSession.GetUFSession(),getattr(obj,"OwningComponent",None))
+        require(expected,"Extracted instance key is empty")
+        return actual[-len(expected):] == expected
     requested = source.get("occurrence_path")
     if not requested:
         return True

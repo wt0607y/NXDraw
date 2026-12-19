@@ -31,6 +31,13 @@
       "ymin": 12.0,
       "xmax": 220.0,
       "ymax": 52.0
+    },
+    "parts_list": {
+      "width_mm": 180.0,
+      "right_mm": 410.0,
+      "bottom_mm": 85.0,
+      "header_height_mm": 16.0,
+      "row_height_mm": 7.0
     }
   },
   "scales": {

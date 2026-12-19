@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from extract_geometry import (axis_distance, cylinder_interval, dot, hole_wall_evidence, mark_wall_unknown,
                               measure_area_mm2, minus, part_units, rectangular_grid, scaled, source_face,
                               trimmed_planar_overlap, uf_method)
+from nx_geom_map import stable_instance_chain
 import job_files
 
 
@@ -825,12 +826,14 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
     job_files.validate_extract_paths(job)
     session = NXOpen.Session.GetSession()
     uf = NXOpen.UF.UFSession.GetUFSession()
+    session.Parts.LoadOptions.ComponentLoadMethod = NXOpen.LoadOptions.LoadMethod.AsSaved
     session.Parts.LoadOptions.UsePartialLoading = False
     session.Parts.LoadOptions.ComponentsToLoad = NXOpen.LoadOptions.LoadComponents.All
     part, status = session.Parts.OpenBaseDisplay(job["input_path"])
     try:
         if status and status.NumberUnloadedParts:
-            raise ValueError("Assembly contains unloaded parts: {}".format(status.NumberUnloadedParts))
+            raise ValueError("Assembly contains unloaded parts: {}".format([
+                (status.GetPartName(i), status.GetStatusDescription(i)) for i in range(status.NumberUnloadedParts)]))
     finally:
         if status:
             status.Dispose()
@@ -872,6 +875,7 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
         by_tag = {}
         features = []
         for obj, proto_body, owner, path, occ in bodies:
+            occurrence_key = json.dumps(stable_instance_chain(uf,occ),ensure_ascii=False) if occ is not None else None
             src_path = owner.FullPath
             factor = scale
             bb = scaled(ask_bbox(uf, obj.Tag), factor)
@@ -885,6 +889,8 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
             for pf in proto_body.GetFaces():
                 face = occ.FindOccurrence(pf) if occ is not None else pf
                 ref = face_ref(uf, pf, owner, path)
+                if occurrence_key is not None:
+                    ref["occurrence_instance_key"] = occurrence_key
                 data = ask_face_data(uf, face.Tag)
                 kind, point, direction, fbox, radius, rad_data, sense = data
                 vector = vec_unit(direction)

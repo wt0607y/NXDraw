@@ -526,7 +526,7 @@ def _dimension(part, geo, item, feature, extra, xy, origin_feature=None, free_te
 
 
 def _prepare_linear_layout(part, plan, features, geometry, locators, edits, profile, frame_sizes):
-    from layout_and_scale import Rect2D, pack_linear_dimensions
+    from layout_and_scale import Rect2D, pack_linear_dimensions, parts_list_zone
     from nx_views import section_line_strokes
 
     _, ann, _ = _nx()
@@ -585,6 +585,9 @@ def _prepare_linear_layout(part, plan, features, geometry, locators, edits, prof
         gaps = {side:_extension_clearance(interfaces,ps,axis,side) for side,ps in side_points.items()}
         sheet = profile["sheet_a3_mm"]
         forbidden = [Rect2D(**sheet[k]).inflated(2.) for k in ("title_block_obstacle","general_notes_zone")]
+        list_box = parts_list_zone(plan,profile)
+        if list_box:
+            forbidden.append(list_box)
         forbidden.extend(other.view_bbox.inflated(3.) for v,other in locators.items() if v!=vid)
         chars = len("{:g}".format(dim["nominal"]))
         size = 2.7 * chars + (3.5 if dim.get("is_ted") else 0.)
@@ -1502,7 +1505,7 @@ def _view_bounds(view_geometry):
                   max(p[0] for p in points),max(p[1] for p in points))
 
 
-def _locators(layout, profile, geometry):
+def _locators(layout, profile, geometry, list_box=None):
     from layout_and_scale import Rect2D, QuadrantLayoutPlanner
     from nx_sheets import native_view_mark_obstacles, section_letter_rows
     sheet = profile["sheet_a3_mm"]
@@ -1510,6 +1513,8 @@ def _locators(layout, profile, geometry):
                     sheet["height"]-sheet["margin_top"])
     obstacles = [Rect2D(**sheet[k]).inflated(2.) for k in ("title_block_obstacle","general_notes_zone")]
     obstacles.extend(native_view_mark_obstacles(geometry))
+    if list_box:
+        obstacles.append(list_box)
     first = next(iter(geometry.values()))
     markers = section_letter_rows(first.view.OwningPart, first.uf, first.uf.Draw.AskCurrentDrawing())
     obstacles.extend(Rect2D(**row["text_bbox_mm"]).inflated(1.) for row in markers.values())
@@ -2130,6 +2135,7 @@ def _position_text(part,uf,obj,kind,planner,anchor,quad,edit,parent=None,leader_
 
 
 def build_annotations(part, views, plan, context, layout, profile, patches, report, verify_immediately=True):
+    from layout_and_scale import parts_list_zone
     from nx_annotation_text import repair_self_text
     from nx_line_audit import native_arrows, native_lines
     from nx_sheets import hole_center_marks, pitch_circle_members
@@ -2145,7 +2151,7 @@ def build_annotations(part, views, plan, context, layout, profile, patches, repo
     geometry = {k:ViewGeometry(uf,v) for k,v in views.items()}
     pitch = pitch_circle_members(geometry,plan,features)
     report.setdefault("hole_center_marks",{}).update(hole_center_marks(part,geometry,plan,features,True,pitch))
-    locate = _locators(layout,profile,geometry)
+    locate = _locators(layout,profile,geometry,parts_list_zone(plan,profile))
     edits = patches or []
     if isinstance(edits,dict):
         edits = edits.get("layout_patches",list(edits.values()))
@@ -2593,7 +2599,7 @@ def _datum_ink(part, uf, obj, mode, curve=None, parent=None):
     return {"mode":mode,"triangle_mm":list(tip),"frame_connection_mm":list(stem)}
 
 
-def reconcile_annotations(part, views, plan, context, report):
+def reconcile_annotations(part, views, plan, context, report, supplemental=None):
     from nx_annotation_layout import frame_side, stacked_frame_gap
     from nx_annotation_text import dimension_presentation, native_basic_frames, self_text_hits, text_components
     from nx_sheets import (hole_center_marks, pitch_circle_members, section_letter_rows,
@@ -2652,8 +2658,10 @@ def reconcile_annotations(part, views, plan, context, report):
         _check_annotation_curves(part, actual, plan, geometry, report["_pre_annotation_curves"])
     failures = []
     rows = report.setdefault("annotation_items",{})
-    previous_boxes = {}
-    paper_geometry = {}
+    from layout_and_scale import Rect2D
+    paper_geometry = {sheet:dict(items) for sheet,items in (supplemental or {}).items()}
+    previous_boxes = {sheet:{ident:Rect2D(**item["text_bbox_mm"]) for ident,item in items.items()}
+                      for sheet,items in paper_geometry.items()}
     own_text_crossings = []
     shifted_ids = {p["target_id"] for p in report.get("layout_patches", []) if p["action"] == "SHIFT"}
     sheet_for_view = {v.Tag:sheet for sheet in part.DrawingSheets for v in sheet.GetDraftingViews()}

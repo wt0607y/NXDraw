@@ -100,12 +100,25 @@ def projected_view_size_mm(bbox_xyz: List[float], proj_dir: List[float]) -> Tupl
     return (diag * 0.78, diag * 0.78)
 
 
+def parts_list_zone(plan, profile):
+    list_plan = plan.get("parts_list") or {}
+    if not list_plan.get("enabled"):
+        return None
+    sheet = profile["sheet_a3_mm"]
+    dims = sheet["parts_list"]
+    height = dims["header_height_mm"] + max(len(plan.get("balloons",[])),1) * dims["row_height_mm"]
+    y = sheet["height"]-sheet["margin_top"]-height if list_plan.get("anchor") == "TopRight" else dims["bottom_mm"]
+    right = dims["right_mm"]
+    return Rect2D(right-dims["width_mm"],y,right,y+height).inflated(3.)
+
+
 def try_layout_views_on_a3(
     views: List[Dict[str, Any]],
     bbox_xyz: List[float],
     scale_factor: float,
     profile: Dict[str, Any],
-    reserve_notes: bool = True
+    reserve_notes: bool = True,
+    parts_list_box: Optional[Rect2D] = None
 ) -> Optional[Dict[str, Any]]:
     """
     Attempt to lay out main/section/top/side/detail/isometric views inside A3 usable border
@@ -126,6 +139,8 @@ def try_layout_views_on_a3(
     ]
     if reserve_notes:
         obstacles.append(Rect2D(nz["xmin"], nz["ymin"], nz["xmax"], nz["ymax"]).inflated(3.0))
+    if parts_list_box:
+        obstacles.append(parts_list_box)
 
     if not views:
         raise ValueError("At least one view is required.")
@@ -380,13 +395,15 @@ def compute_optimal_a3_scale_and_layout(
     if all(sid in sheet_scale_overrides for sid, _ in groups) and not requested_scale:
         all_scales = [sheet_scale_overrides[groups[0][0]]]
     feasible = []  # type: List[Tuple[str, float, bool, Dict[str, Any]]]
+    list_box = parts_list_zone(plan,prof)
     for s_str in all_scales:
         _, _, factor = parse_scale(s_str)
         placements, fills = {}, []
         for page_idx, (sid, views) in enumerate(groups):
             page_scale = sheet_scale_overrides.get(sid)
             page_factor = parse_scale(page_scale)[2] if page_scale else factor
-            res = try_layout_views_on_a3(views, bbox_xyz, page_factor, prof, reserve_notes=(page_idx == 0))
+            res = try_layout_views_on_a3(views, bbox_xyz, page_factor, prof, reserve_notes=(page_idx == 0),
+                                         parts_list_box=list_box if page_idx == 0 else None)
             if res is None:
                 break
             for vid, placed in res["view_placements"].items():

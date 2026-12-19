@@ -10,7 +10,8 @@
         "part_path": {"type": "string"},
         "face_journal_id": {"type": "string"},
         "face_handle": {"type": "string"},
-        "occurrence_path": {"type": "string"}
+        "occurrence_path": {"type": "string"},
+        "occurrence_instance_key": {"type": "string", "minLength": 1}
       }
     },
     "wall_evidence": {

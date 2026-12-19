@@ -28,6 +28,16 @@ class ValidationCases(unittest.TestCase):
     def test_golden_plan(self):
         self.assertEqual(self.issues(), [])
 
+    def test_native_datum_target_requires_unambiguous_contact_and_area_size(self):
+        datum = self.plan["datums"][0]
+        target = dict(target_id="A1",target_type="CircularArea",feat_id=datum["feat_id"],
+                      datum_label="A",view_id=datum["view_id"])
+        self.plan["datum_targets"] = [target,dict(target,target_id="A2")]
+        self.assertTrue({"DUPLICATE_DATUM_TARGET_LOCATION","INCOMPLETE_DATUM_TARGET_SIZE"} <= self.codes())
+        for index,row in enumerate(self.plan["datum_targets"]):
+            row.update(target_point_mm=[float(index),0.,0.],diameter_mm=8.)
+        self.assertEqual(self.codes(),set())
+
     def test_every_shipped_example(self):
         for dirname in ("01_joint_housing", "02_robot_leg_link", "03_mounting_plate"):
             directory = SKILL / "examples" / dirname

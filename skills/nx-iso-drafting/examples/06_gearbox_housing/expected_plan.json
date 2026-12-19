@@ -64,9 +64,9 @@
     }
   ],
   "datum_targets": [
-    { "target_id": "A1", "datum_label": "A", "target_type": "CircularArea", "diameter_mm": 12.0, "feat_id": "F_01", "view_id": "V_FRONT", "note": "底座左前压铸基准垫圈区域 Ø12" },
-    { "target_id": "A2", "datum_label": "A", "target_type": "CircularArea", "diameter_mm": 12.0, "feat_id": "F_01", "view_id": "V_FRONT", "note": "底座右前压铸基准垫圈区域 Ø12" },
-    { "target_id": "A3", "datum_label": "A", "target_type": "CircularArea", "diameter_mm": 12.0, "feat_id": "F_01", "view_id": "V_FRONT", "note": "底座后中压铸基准垫圈区域 Ø12" }
+    { "target_id": "A1", "datum_label": "A", "target_type": "CircularArea", "diameter_mm": 12.0, "target_point_mm": [-54,-31,0], "feat_id": "F_01", "view_id": "V_FRONT", "note": "底座左前压铸基准垫圈区域 Ø12" },
+    { "target_id": "A2", "datum_label": "A", "target_type": "CircularArea", "diameter_mm": 12.0, "target_point_mm": [54,-31,0], "feat_id": "F_01", "view_id": "V_FRONT", "note": "底座右前压铸基准垫圈区域 Ø12" },
+    { "target_id": "A3", "datum_label": "A", "target_type": "CircularArea", "diameter_mm": 12.0, "target_point_mm": [0,31,0], "feat_id": "F_01", "view_id": "V_FRONT", "note": "底座后中压铸基准垫圈区域 Ø12" }
   ],
   "dimensions": [
     {

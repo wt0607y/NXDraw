@@ -492,6 +492,17 @@ class PlanValidator(object):
     def _check_drawing_dependencies(self):
         if self.context["part_name"] != self.plan["part_name"]:
             self.add_error("PART_MISMATCH", "ROOT", "Plan and context name different parts.", "Use the same source revision.")
+        if self.context.get("is_assembly_drawing"):
+            occurrences = {}
+            for feature in self.context["features"]:
+                for source in feature.get("source_faces", []):
+                    if source.get("occurrence_path"):
+                        entries = occurrences.setdefault(os.path.normcase(source["part_path"]),{})
+                        path = source["occurrence_path"]
+                        entries[path] = entries.get(path,True) and bool(source.get("occurrence_instance_key"))
+            for paths in occurrences.values():
+                if len(paths) > 1 and not all(paths.values()):
+                    self.add_error("EXTRACT_OCCURRENCE_IDENTITY", "ASSEMBLY", "Repeated components require persisted instance identities.", "Re-extract the assembly with the updated NXDraw skill.")
         from nx_sheets import page_views
         try:
             pages = page_views(self.plan)
@@ -569,8 +580,21 @@ class PlanValidator(object):
                         any(outer.intersects(r) for r in sheet_obstacles + others)):
                     self.add_error("LAYOUT_COLLISION", vid, "View placement conflicts with its sheet geometry, borders, or reserved space.", "Recompute the sheet layout.")
                 others.append(outer)
+        target_ids = set()
+        target_points = set()
         for dt in self.plan.get("datum_targets", []):
             tid = str(dt.get("target_id", ""))
+            if tid in target_ids or not tid.startswith(dt["datum_label"]) or int(tid[1:]) < 1:
+                self.add_error("INVALID_DATUM_TARGET_ID", tid, "Datum target ID must uniquely name its datum and a positive index.", "Use A1, A2, or an equivalent identifier.")
+            target_ids.add(tid)
+            p = dt.get("target_point_mm")
+            key = dt["feat_id"], tuple(p) if p else None
+            if key in target_points:
+                self.add_error("DUPLICATE_DATUM_TARGET_LOCATION", tid, "Two targets use the same feature and model point.", "Specify a distinct target_point_mm for each contact.")
+            target_points.add(key)
+            size_keys = {"CircularArea": ("diameter_mm",), "RectangularArea": ("width_mm","height_mm")}
+            if any(not dt.get(k) for k in size_keys.get(dt["target_type"], ())):
+                self.add_error("INCOMPLETE_DATUM_TARGET_SIZE", tid, "Datum target area lacks a positive size.", "Give the actual model size of the contact area.")
             if dt.get("view_id") not in self.views_by_id:
                 self.add_error("UNKNOWN_VIEW_REF", tid, "Datum target references unknown view.", "Use an existing view_id.")
             if dt.get("feat_id") not in self.features_by_id:
@@ -587,6 +611,12 @@ class PlanValidator(object):
                 self.add_error("UNKNOWN_VIEW_REF", nid, "Local note references unknown view.", "Use an existing view_id.")
             if ln.get("feat_id") not in self.features_by_id:
                 self.add_error("UNKNOWN_FEATURE_REF", nid, "Local note references unknown feature.", "Use an extracted feat_id.")
+        parts_list = self.plan.get("parts_list") or {}
+        balloons = self.plan.get("balloons", [])
+        if (parts_list.get("enabled") or balloons) and self.plan.get("template_kind") != "A3_ASM_58":
+            self.add_error("ASSEMBLY_ANNOTATION_ON_PART", "SHEET", "Balloon and parts list objects need the 58 assembly template.", "Choose A3_ASM_58 for the assembly plan.")
+        if balloons and not parts_list.get("enabled"):
+            self.add_error("BALLOON_WITHOUT_PARTS_LIST", "SHEET", "Balloon numbers must refer to the native parts list.", "Enable parts_list.")
         seen_balloons = set()
         for bl in self.plan.get("balloons", []):
             bno = bl.get("item_no")
@@ -631,6 +661,12 @@ class PlanValidator(object):
                     self.add_error("MISSING_FEATURE_ENVELOPE", fid, "Envelope has no dimension.", "Dimension the overall envelope.")
                 continue
             if feat["type"] not in CYLINDRICAL_GEOM_TYPES or feat.get("machining_priority") not in ("A_Critical_Fit", "B_Primary_Datum", "C_Clearance_Assembly"):
+                continue
+            if (self.context.get("is_assembly_drawing") and feat.get("coordinate_space") == "assembly"
+                    and not any(m.get("source") in ("AssemblyConstraint","GeometricProximity")
+                                for m in feat.get("mating_constraints", []))):
+                # A component's own machining callouts belong on its part drawing.
+                # Actual assembly constraints and mating interfaces remain subject to the coverage gate.
                 continue
             if not types.intersection(("Diameter", "Thread")):
                 self.add_error("MISSING_FUNCTIONAL_DIAMETER", fid, "Functional cylindrical feature is unsized.", "Specify its diameter or thread.")
