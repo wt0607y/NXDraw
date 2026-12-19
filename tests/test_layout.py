@@ -10,7 +10,7 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parents[1] / "skills" / "nx-iso-drafting"
 sys.path.insert(0, str(SKILL / "scripts"))
 from layout_and_scale import (QuadrantLayoutPlanner, Rect2D, apply_scale_adjustment,
-                              compute_optimal_a3_scale_and_layout, layout_patch_requests,
+                              compute_optimal_a3_scale_and_layout, first_angle_offset, layout_patch_requests,
                               linear_text_mode, load_profile, pack_linear_dimensions, segment_contact)
 
 
@@ -32,6 +32,12 @@ class LayoutCases(unittest.TestCase):
         self.assertEqual(r[1], f[1])
         self.assertLess(t[1], f[1])
         self.assertEqual(t[0], f[0])
+
+    def test_bottom_parent_keeps_x_direction_and_reverses_paper_up(self):
+        self.assertEqual(first_angle_offset([0, 0, -1], [-1, 0, 0]), (1, 0))
+        self.assertEqual(first_angle_offset([0, 0, -1], [1, 0, 0]), (-1, 0))
+        self.assertEqual(first_angle_offset([0, 0, -1], [0, 1, 0]), (0, 1))
+        self.assertEqual(first_angle_offset([0, 0, 1], [0, 1, 0]), (0, -1))
 
     def test_two_sheets_do_not_compete_for_paper_space(self):
         self.plan["sheets"] = [{"sheet_id":"S1","name":"First"}, {"sheet_id":"S2","name":"Second"}]

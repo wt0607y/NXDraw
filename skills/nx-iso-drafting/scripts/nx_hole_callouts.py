@@ -78,6 +78,10 @@ def check_target(item, values, feature=None, package=None):
         near(values["thread_nominal"], item["nominal"], "metric thread nominal")
     else:
         near(values["diameter"], item["nominal"], "Hole Package pilot diameter")
+    insert = item.get("thread_insert_length_mm")
+    if insert is not None:
+        require(item["dim_type"] == "Thread" and 0.0 < insert <= values.get("thread_depth", 0.0) + 1.0e-4,
+                "Installed insert length needs a native thread with sufficient effective depth")
     extracted = (feature or {}).get("native_hole", {})
     for key, expected in extracted.items():
         if key == "feature_journal_id":
@@ -90,15 +94,22 @@ def check_target(item, values, feature=None, package=None):
             near(values[key], expected, "Hole Package {} from extraction".format(key))
 
 
-def supplementary_text(values, thread_class=None):
+def insert_text(item):
+    length = item.get("thread_insert_length_mm")
+    return "螺套装入长 {:g} mm".format(length) if length is not None else ""
+
+
+def supplementary_text(values, thread_class=None, is_insert=False):
     """NX symbol controls for auxiliary sizes on a one-arrow hole diameter."""
     fields = []
+    if is_insert and "depth" in values:
+        fields.append(" <#D>{:g} /".format(values["depth"]))
     if values.get("thread"):
         designation = values["thread"] + ("-" + thread_class if thread_class else "")
         if "thread_depth" in values:
-            designation += " <#D>{:g}".format(values["thread_depth"])
+            designation += " {}<#D>{:g}".format("STI " if is_insert else "", values["thread_depth"])
         fields.append(designation)
-    if "depth" in values:
+    if "depth" in values and not is_insert:
         fields.append("<#D>{:g}".format(values["depth"]))
     elif values.get("through"):
         fields.append("通孔")

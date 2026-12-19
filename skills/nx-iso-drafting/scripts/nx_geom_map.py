@@ -173,6 +173,7 @@ def _curve_geometry(obj, uf, view):
     start = (locs.get("Start") or [None])[0]
     end = (locs.get("End") or [None])[0]
     center = (locs.get("Center") or [None])[0]
+    middle = (locs.get("Mid") or [None])[0]
     if center is not None and start is None and len(locs.get("QuadrantPoint", [])) == 4:
         start = end = locs["QuadrantPoint"][0]
     plane_samples = list(locs.get("QuadrantPoint", []))
@@ -189,6 +190,8 @@ def _curve_geometry(obj, uf, view):
                          arc.ArcCenter[1] + arc.Radius*math.sin(angle), arc.ArcCenter[2])
                 return matrix_point(local, mat)
             start, end = endpoint(arc.StartAngle), endpoint(arc.EndAngle)
+            sweep = (arc.EndAngle - arc.StartAngle) % (2.0 * math.pi)
+            middle = endpoint(arc.StartAngle + 0.5 * sweep)
             plane_samples = [endpoint(0.),endpoint(math.pi/2.),endpoint(math.pi/4.)]
     def sheet(p):
         return tuple(uf.View.MapModelToDrawing(view.Tag, list(p)))
@@ -202,7 +205,8 @@ def _curve_geometry(obj, uf, view):
             return None  # ellipse or edge-on arc cannot carry a true diameter
         return {"type": "arc", "center": sheet(center), "model": center, "pick": start,
                 "radius": r, "r_sheet": norm(sheet(center), a), "start": a, "end": b,
-                "full": norm(start, end) < EPS, "quadrant_picks": list(locs.get("QuadrantPoint", []))}
+                "full": norm(start, end) < EPS, "mid": sheet(middle) if middle else None,
+                "quadrant_picks": list(locs.get("QuadrantPoint", []))}
     # Degree > 1 curves (including truncated ellipses) must not masquerade as lines.
     if hasattr(obj, "GetLength") and abs(obj.GetLength()-norm(start, end)) > EPS:
         return None
@@ -276,6 +280,30 @@ def representative(curves, feature, item):
                                      c["obj"].JournalIdentifier))
 
 
+def arc_support_extent(curve, normal):
+    """Project a trimmed circular arc onto a unit support normal."""
+    nx, ny = normal
+    cx, cy = curve["center"][:2]
+    middle = curve.get("mid")
+    radius = curve["r_sheet"]
+    center = nx * cx + ny * cy
+    if curve.get("full") or middle is None or abs(norm(middle, (cx, cy)) - radius) > EPS:
+        # Without a point on the trimmed arc the full circle bounds are conservative.
+        return center - radius, center + radius
+    def angle(point):
+        return math.atan2(point[1] - cy, point[0] - cx)
+    start, end = angle(curve["start"]), angle(curve["end"])
+    tau = 2.0 * math.pi
+    if (angle(middle) - start) % tau > (end - start) % tau + 1.0e-8:
+        start, end = end, start
+    values = [nx * p[0] + ny * p[1] for p in (curve["start"], curve["end"])]
+    direction = math.atan2(ny, nx)
+    for extremum, value in ((direction, center + radius), (direction + math.pi, center - radius)):
+        if (extremum - start) % tau <= (end - start) % tau + 1.0e-8:
+            values.append(value)
+    return min(values), max(values)
+
+
 def collapse_pairs(pairs, envelope=False, visible=None):
     """Group collinear support fragments by actual signed sheet-space support offsets."""
     groups = {}
@@ -304,8 +332,7 @@ def collapse_pairs(pairs, envelope=False, visible=None):
                     extent = []
                     for c in visible:
                         if c["type"] == "arc":
-                            center = nx * c["center"][0] + ny * c["center"][1]
-                            extent.extend((center - c["r_sheet"], center + c["r_sheet"]))
+                            extent.extend(arc_support_extent(c, normal))
                         else:
                             extent.extend((nx * c["start"][0] + ny * c["start"][1],
                                            nx * c["end"][0] + ny * c["end"][1]))

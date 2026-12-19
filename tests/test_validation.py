@@ -28,6 +28,13 @@ class ValidationCases(unittest.TestCase):
     def test_golden_plan(self):
         self.assertEqual(self.issues(), [])
 
+    def test_profile_reference_and_micro_units_use_readable_stroke_font_text(self):
+        from nx_notes import _logical_lines
+        plan = {"general_notes": ["未注面轮廓度 ⌓ 0.20 | A-B | C |，未注粗糙度 Ra 3.2 µm。",
+                                  "X 的绝对值 |X|，表面粗糙度 Ra 1.6 μm。"]}
+        self.assertEqual(_logical_lines(plan), ["技术要求", "未注面轮廓度 ⌓ 0.20 相对基准 A-B、C，未注粗糙度 Ra 3.2 微米。",
+                                               "X 的绝对值 |X|，表面粗糙度 Ra 1.6 微米。"])
+
     def test_hole_callout_only_covers_depth_with_native_extent_evidence(self):
         self.plan["dimensions"] = [d for d in self.plan["dimensions"] if d["dim_id"] != "D_02"]
         diameter = next(d for d in self.plan["dimensions"] if d["dim_id"] == "D_01")
@@ -36,6 +43,17 @@ class ValidationCases(unittest.TestCase):
         bore = next(f for f in self.context["features"] if f["feat_id"] == "F_02")
         bore["native_hole"] = {"feature_journal_id": "HOLE(2)", "diameter": 62.0, "through": False, "depth": 12.0}
         self.assertNotIn("MISSING_FUNCTIONAL_DEPTH", self.codes())
+
+    def test_thread_insert_requires_native_thread_depth(self):
+        dim = next(d for d in self.plan["dimensions"] if d["dim_type"] == "Diameter")
+        feat = next(f for f in self.context["features"] if f["feat_id"] == dim["feat_id"])
+        dim.update(dim_type="Thread", thread_insert_length_mm=3.0)
+        self.assertIn("INVALID_THREAD_INSERT_LENGTH", self.codes())
+        feat["native_hole"] = dict(feature_journal_id="HOLE(3)", thread="M3×0.5", thread_nominal=3.0,
+                                   diameter=3.15, depth=5.0, thread_depth=4.0, through=False)
+        self.assertNotIn("INVALID_THREAD_INSERT_LENGTH", self.codes())
+        dim["thread_insert_length_mm"] = 4.5
+        self.assertIn("INVALID_THREAD_INSERT_LENGTH", self.codes())
 
     def test_native_datum_target_requires_unambiguous_contact_and_area_size(self):
         datum = self.plan["datums"][0]

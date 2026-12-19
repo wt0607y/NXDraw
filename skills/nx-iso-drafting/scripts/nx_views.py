@@ -200,6 +200,7 @@ def _projected(part, parent, xy, scale):
 def _section(part, parent, spec, context, xy, scale):
     import NXOpen
     import NXOpen.Drawings as D
+    import NXOpen.UF
     kind = spec["type"]
     feat_ids = list(spec.get("section_through_feat_ids") or [])
     if not feat_ids and spec.get("section_through_feat_id"):
@@ -249,9 +250,29 @@ def _section(part, parent, spec, context, xy, scale):
             b.ViewStyle.ViewCommonViewLabel.Letter = spec["section_letter"]
         _clean(b.ViewStyle)
         _set_scale(b.ViewStyle.ViewStyleGeneral.Scale, scale)
-        return b.Commit()
+        view = b.Commit()
     finally:
         b.Destroy()
+    uf = NXOpen.UF.UFSession.GetUFSession()
+    _, actual = measured_orientation(uf, view)
+    if _distance(actual, direction) > 0.001:
+        if _distance(actual, [-value for value in direction]) > 0.001:
+            raise RuntimeError("Section {} was created on a different cutting plane".format(spec["view_id"]))
+        editor = part.DraftingViews.CreateSectionViewBuilder(view)
+        try:
+            hinge = editor.ViewStyle.ViewStyleOrientation.HingeLine
+            if not hasattr(hinge, "ReverseDirection"):
+                raise RuntimeError("NX cannot reverse the section orientation of " + spec["view_id"])
+            hinge.ReverseDirection = not hinge.ReverseDirection
+            editor.Commit()
+        finally:
+            editor.Destroy()
+        update(NXOpen.Session.GetSession(), "Refresh reversed section orientation")
+        _, actual = measured_orientation(uf, view)
+        if _distance(actual, direction) > 0.001:
+            raise RuntimeError("NX kept section {} facing {} after reversal; expected {}".format(
+                spec["view_id"], actual, direction))
+    return view
 
 
 def _detail(part, parent, spec, context, xy):
@@ -494,7 +515,8 @@ def reconcile_views(part, plan, context, layout, report):
             ray = uf.View.MapModelToDrawing(parent.Tag, [p+d for p,d in zip(expected, direction)])
             projected = _unit([p-q for p,q in zip(model_center,ray)])
             if _distance(normal, direction) > 0.001 or _distance(arrow[:2], projected) > 0.001:
-                raise RuntimeError("Section viewing direction or cutting arrows disagree with plan: " + vid)
+                raise RuntimeError("Section {} has viewing direction {} and arrows {}; expected {} and {}".format(
+                    vid, normal, list(arrow[:2]), direction, projected))
             distances = []
             legs = []
             for seg in segments:

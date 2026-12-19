@@ -71,8 +71,9 @@ def first_angle_offset(parent_direction, direction):
     """Return sheet-grid offset for a child viewed from the specified model-space side."""
     dx, dy, dz = parent_direction
     if abs(dz) >= max(abs(dx), abs(dy)):
-        right = (1 if dz >= 0 else -1, 0, 0)
-        up = (0, 1, 0)
+        # NX TOP and BOTTOM both keep model +X to the right. BOTTOM reverses paper up.
+        right = (1, 0, 0)
+        up = (0, 1 if dz >= 0 else -1, 0)
     else:
         right = (-dy, dx, 0)  # screen right = model up x outward view normal
         up = (0, 0, 1)

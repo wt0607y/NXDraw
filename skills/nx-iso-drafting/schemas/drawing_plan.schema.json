@@ -170,6 +170,7 @@
           "is_reference": { "type": "boolean" },
           "is_envelope": { "type": "boolean" },
           "use_hole_callout": { "type": "boolean" },
+          "thread_insert_length_mm": { "type": "number", "exclusiveMinimum": 0 },
           "chamfer_form": { "type": ["string", "null"], "enum": ["Symbol", "SizeAngle", null] },
           "count_prefix": { "type": ["integer", "null"], "minimum": 1 },
           "view_id": { "type": "string", "pattern": "^V_[A-Z0-9_]+$" },

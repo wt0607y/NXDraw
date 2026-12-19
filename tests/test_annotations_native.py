@@ -7,11 +7,12 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "nx-iso-drafting", "scripts"))
 from nx_compat import VerificationError, fit_parts, fit_enum, limits_at_measurement
-from nx_geom_map import ViewGeometry, matrix_point, choose_one, collapse_pairs, parallel_pairs, stable_instance_chain
+from nx_geom_map import (ViewGeometry, arc_support_extent, matrix_point, choose_one, collapse_pairs, parallel_pairs,
+                         stable_instance_chain)
 from nx_annotations import (_check_shift, _extension_clearance, _frame_slot, _oriented_box,
                             _records, _resolve_datum_member_modifiers, _size_modifier_tokens, _target_dimension)
 from nx_annotations import _check_annotation_curves, _native_hole_callout, curve_inventory
-from nx_hole_callouts import check_target, supplementary_text
+from nx_hole_callouts import check_target, insert_text, supplementary_text
 from nx_annotation_text import self_text_hits
 from nx_annotation_layout import (_frame_offsets, _group_trials, _on_requested_side, frame_leader_side,
                                   frame_station_valid, size_stations, stacked_frame_gap)
@@ -67,6 +68,16 @@ class AnnotationContracts(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "different native Hole Package"):
             check_target(plan, values, feature, SimpleNamespace(JournalIdentifier="HOLE(2)"))
 
+    def test_insert_length_is_separate_from_sti_and_pilot_depth(self):
+        values = dict(thread="M3×0.5", thread_nominal=3.0, depth=5.0, thread_depth=4.0)
+        item = dict(dim_type="Thread", nominal=3.0, thread_insert_length_mm=3.0)
+        check_target(item, values)
+        self.assertEqual(insert_text(item), "螺套装入长 3 mm")
+        self.assertEqual(supplementary_text(values, "6H", True), " <#D>5 / M3×0.5-6H STI <#D>4")
+        item["thread_insert_length_mm"] = 4.5
+        with self.assertRaisesRegex(VerificationError, "effective depth"):
+            check_target(item, values)
+
     def test_envelope_scans_all_visible_geometry_once_per_support_normal(self):
         def line(x, y, height):
             return {"type": "line", "start": (x, y), "end": (x, y + height), "center": (x, y + height / 2)}
@@ -84,6 +95,20 @@ class AnnotationContracts(unittest.TestCase):
         visible = Visible([a, b])
         self.assertEqual(collapse_pairs(candidates, envelope=True, visible=visible), [(a, b)])
         self.assertEqual(visible.scans, 1)
+
+    def test_envelope_disregards_the_untrimmed_portion_of_a_section_arc(self):
+        def point(degrees):
+            angle = math.radians(degrees)
+            return 57.0 + 10.0 * math.cos(angle), 18.0 + 10.0 * math.sin(angle)
+        arc = dict(type="arc", center=(57.0, 18.0), r_sheet=10.0, full=False,
+                   start=point(220), end=point(140), mid=point(180))
+        left = dict(type="line", start=(0., 0.), end=(0., 50.), center=(0., 25.))
+        right = dict(type="line", start=(50., 0.), end=(50., 50.), center=(50., 25.))
+        self.assertAlmostEqual(arc_support_extent(arc, (1., 0.))[0], 47.)
+        self.assertEqual(collapse_pairs([(left,right)], True, [left,right,arc]), [(left,right)])
+        arc["mid"] = point(0)
+        self.assertEqual(arc_support_extent(arc, (1., 0.))[1], 67.)
+        self.assertEqual(collapse_pairs([(left,right)], True, [left,right,arc]), [])
     def test_nested_drawing_occurrence_keeps_its_saved_instance_identity(self):
         root = SimpleNamespace(Tag=1,Parent=None,Name="root")
         master = SimpleNamespace(Tag=2,Parent=root,Name="master")

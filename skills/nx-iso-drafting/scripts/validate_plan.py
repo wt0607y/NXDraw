@@ -800,6 +800,15 @@ class PlanValidator(object):
                     self.add_error("INVERTED_TOLERANCE", did, "upper_tol < lower_tol.", "Ensure upper_tol >= lower_tol.")
 
             feat = self.features_by_id.get(fid)
+            insert_length = dim.get("thread_insert_length_mm")
+            if insert_length is not None:
+                native = (feat or {}).get("native_hole") or {}
+                thread_depth = native.get("thread_depth") or 0.0
+                if (dtype != "Thread" or is_ted or is_ref or not native.get("thread") or
+                        not native.get("feature_journal_id") or insert_length > thread_depth + 1e-4):
+                    self.add_error("INVALID_THREAD_INSERT_LENGTH", did,
+                                   "An insert length needs a verified native thread and sufficient effective thread depth.",
+                                   "Check the specified insert length and the Hole Package thread depth.")
             if is_locating(dim, feat or {}, self.features_by_id.get(dim.get("reference_feat_id"))):
                 if not is_ted and (upper is not None or lower is not None or iso_fit):
                     self.add_error("NON_FOS_LINEAR_TOLERANCE_FORBIDDEN", did,

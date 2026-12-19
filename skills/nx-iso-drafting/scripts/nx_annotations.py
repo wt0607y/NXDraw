@@ -501,7 +501,8 @@ def _dimension(part, geo, item, feature, extra, xy, origin_feature=None, free_te
                 if dtype == "Thread":
                     style_item = dict(item, nominal=values["diameter"], dim_type="Diameter", iso_fit_code=None)
             _dimension_style(part,b,style_item,measured,circle is not None,
-                             supplementary_text(values, item.get("iso_fit_code") if dtype == "Thread" else None)
+                             supplementary_text(values, item.get("iso_fit_code") if dtype == "Thread" else None,
+                                                "thread_insert_length_mm" in item)
                              if values else "")
             if paper_layout:
                 _centered_dimension_style(b, ann, paper_layout["mode"], paper_layout["axis"])
@@ -713,6 +714,8 @@ def _resolve_datum_member_modifiers(ref):
 
 
 def _dimension_style(part,b,item,measured,radial,auxiliary=""):
+    from nx_hole_callouts import insert_text
+
     nx,ann,_ = _nx()
     dtype = item["dim_type"]
     deviations = limits_at_measurement(item,measured) if dtype != "Thread" else None
@@ -752,7 +755,7 @@ def _dimension_style(part,b,item,measured,radial,auxiliary=""):
             style.LowerToleranceMetric = lo
     if item.get("count_prefix",1) and item.get("count_prefix",1) > 1:
         b.AppendedText.SetBefore(["{}x".format(item["count_prefix"])])
-    after_tokens = _size_modifier_tokens(item) + ([auxiliary] if auxiliary else [])
+    after_tokens = _size_modifier_tokens(item) + [text for text in (auxiliary, insert_text(item)) if text]
     if after_tokens:
         from nx_notes import _encode, resolve_58_fonts
         chinese, symbols, latin = resolve_58_fonts(part)
@@ -1424,6 +1427,7 @@ def _dimension_read(obj, item):
 
 def _hole_read(part, obj, item, feature, geo, faces):
     from nx_annotation_text import text_components
+    from nx_hole_callouts import insert_text
     from nx_notes import _plain
 
     _, ann, _ = _nx()
@@ -1443,6 +1447,18 @@ def _hole_read(part, obj, item, feature, geo, faces):
         package, _ = source_package(faces, feature)
     values = package_values(package)
     check_target(item, values, feature, package)
+    suffix = insert_text(item)
+    after = ""
+    if suffix or not native:
+        appended = obj.GetAppendedText()
+        try:
+            after = _plain("".join(appended.GetAfterText())).strip()
+        finally:
+            if hasattr(appended, "Dispose"):
+                appended.Dispose()
+    if suffix:
+        require(after.endswith(suffix), "Native hole dimension lost its installed insert length")
+    process = {"insert_callout_readback": after} if suffix else {}
     if native:
         plotted = [_plain(s) for row in text_components(part,obj) for s in row["text"]]
         numeric = [float(line.strip()) for line in plotted if re.fullmatch(r"[+-]?\d+(?:\.\d+)?",line.strip())]
@@ -1459,18 +1475,14 @@ def _hole_read(part, obj, item, feature, geo, faces):
                     "Native hole callout lost the metric thread designation")
         if values.get("through"):
             require("通孔" in "".join(plotted), "Native hole callout lost the through-hole designation")
-        return {"hole_callout_mode":"hole_package", "hole_callout_text":plotted, "hole_values":values,
-                "computed_size":float(obj.ComputedSize), "tolerance_type":str(obj.ToleranceType)}
-    appended = obj.GetAppendedText()
-    try:
-        after = _plain("".join(appended.GetAfterText()))
-    finally:
-        if hasattr(appended,"Dispose"):
-            appended.Dispose()
-    expected = _plain(supplementary_text(values, item.get("iso_fit_code") if item["dim_type"] == "Thread" else None))
+        return dict(process, hole_callout_mode="hole_package", hole_callout_text=plotted, hole_values=values,
+                    computed_size=float(obj.ComputedSize), tolerance_type=str(obj.ToleranceType))
+    expected = _plain(supplementary_text(values, item.get("iso_fit_code") if item["dim_type"] == "Thread" else None,
+                                         bool(suffix))).strip()
     require(expected in after,"Native one-arrow hole dimension lost its supplementary callout")
     size = item if item["dim_type"] != "Thread" else dict(item, dim_type="Diameter", nominal=values["diameter"], iso_fit_code=None)
-    return dict(_dimension_read(obj,size),hole_callout_mode="one_arrow_diameter",hole_callout_text=after,hole_values=values)
+    return dict(_dimension_read(obj,size), hole_callout_mode="one_arrow_diameter",
+                hole_callout_text=after, hole_values=values, **process)
 
 
 def _geometry_view(item, feature, geometry):
@@ -1490,13 +1502,15 @@ def _geometry_view(item, feature, geometry):
 
 def _view_bounds(view_geometry):
     from layout_and_scale import Rect2D
+    from nx_geom_map import arc_support_extent
     from nx_views import measured_orientation
     points = []
     for c in view_geometry.curves:
         points.extend([c["start"],c["end"]])
         if c["type"] == "arc":
-            x,y = c["center"]
-            points.extend([(x-c["r_sheet"],y-c["r_sheet"]),(x+c["r_sheet"],y+c["r_sheet"])])
+            left, right = arc_support_extent(c, (1., 0.))
+            bottom, top = arc_support_extent(c, (0., 1.))
+            points.extend([(left, bottom), (right, top)])
     view, uf = view_geometry.view, view_geometry.uf
     if type(view).__name__ == "DetailView":
         with editing(view.OwningPart.DraftingViews.CreateDetailViewBuilder(view)) as builder:

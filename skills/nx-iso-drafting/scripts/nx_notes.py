@@ -16,6 +16,20 @@ _TOKENS = re.compile(
 )
 _SYMBOLS = {"±": "<$t>", "°": "<$s>", "Ø": "<o>", "∅": "<o>", "⌀": "<o>"}
 _SYMBOL_FONT_CHARS = frozenset("⌓ⒻⒺⓂⓁⓅⓇ⌖⊥∥⏥○⌭⌮⌒↗⌰∠◎⌯")
+_PROFILE_DATUMS = re.compile(
+    r"(⌓\s*\d+(?:\.\d+)?)\s*\|\s*([A-Z](?:-[A-Z])?(?:\s*\|\s*[A-Z](?:-[A-Z])?)*)\s*\|"
+)
+
+
+def _logical_lines(plan):
+    def profile_reference(match):
+        datums = "、".join(field.strip() for field in match.group(2).split("|"))
+        return "{} 相对基准 {}".format(match.group(1), datums)
+
+    return ["技术要求"] + [
+        _PROFILE_DATUMS.sub(profile_reference, text).replace("µm", "微米").replace("μm", "微米")
+        for text in plan["general_notes"]
+    ]
 
 
 def _plain(text):
@@ -166,7 +180,7 @@ def place_notes(part, plan, profile):
     font, sym, latin = resolve_58_fonts(part, profile)
     region = profile["sheet_a3_mm"]["general_notes_zone"]
     zone = [float(region[k]) for k in ("xmin", "ymin", "xmax", "ymax")]
-    logical = ["技术要求"] + list(plan["general_notes"])
+    logical = _logical_lines(plan)
     note = None
     available = zone[2] - zone[0] - 2.0
     heights = tuple((profile.get("fonts") or {}).get("compact_notes_heights_mm") or (3.5, 3.0, 2.5))
@@ -202,7 +216,7 @@ def reconcile_notes(part, plan):
     counts = json.loads(note.GetStringUserAttribute("NXDRAW_NOTES_GROUPS", -1))
     zone = json.loads(note.GetStringUserAttribute("NXDRAW_NOTES_ZONE", -1))
     rows = list(note.GetText())
-    logical = ["技术要求"] + list(plan["general_notes"])
+    logical = _logical_lines(plan)
     if len(counts) != len(logical) or sum(counts) != len(rows) or any(n <= 0 for n in counts):
         raise ValueError("Reopened general note line count changed")
     start = 0
