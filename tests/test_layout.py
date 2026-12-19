@@ -50,6 +50,18 @@ class LayoutCases(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No complete A3"):
             compute_optimal_a3_scale_and_layout(self.plan, self.context)
 
+    def test_explicit_sheet_ratios_with_cross_sheet_detail(self):
+        self.plan["sheets"] = [dict(sheet_id="MAIN", name="Main", sheet_scale="1:2"),
+                               dict(sheet_id="DETAIL", name="Detail", sheet_scale="1:1")]
+        self.plan["views"] = [dict(self.plan["views"][0], view_id="V_MAIN", sheet_id="MAIN"),
+                              dict(view_id="V_DETAIL", type="Detail", sheet_id="DETAIL",
+                                   parent_view_id="V_MAIN", local_scale="2:1", detail_radius_mm=13.,
+                                   projection_direction=[0,0,1])]
+        layout = compute_optimal_a3_scale_and_layout(self.plan,self.context)
+        self.assertEqual(layout["sheet_scale"],"1:2")
+        self.assertEqual(layout["view_placements"]["V_MAIN"]["scale"],"1:2")
+        self.assertEqual(layout["view_placements"]["V_DETAIL"]["scale"],"2:1")
+
     def test_shared_occupancy_and_patch_validation(self):
         other_annotations = []
         sheet = Rect2D(0, 0, 420, 297)

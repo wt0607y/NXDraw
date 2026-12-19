@@ -257,6 +257,8 @@ def _detail(part, parent, spec, context, xy):
         b.Type = D.DetailViewBuilder.Types.Circular
         b.BoundaryPoint1 = _point(part, origin)
         b.BoundaryPoint2 = _point(part, [origin[0] + radius*parent_scale, origin[1], 0.0])
+        if hasattr(D.DetailViewBuilder.LabelOnParentType, "LabelOnBoundary"):
+            b.LabelOnParent = D.DetailViewBuilder.LabelOnParentType.LabelOnBoundary
         b.Associative = True
         b.Scale.Numerator, b.Scale.Denominator = parse_scale(spec["local_scale"])[:2]
         _place(part, b.Origin, xy)
@@ -264,6 +266,29 @@ def _detail(part, parent, spec, context, xy):
         return b.Commit()
     finally:
         b.Destroy()
+
+
+def _detail_on_sheet(part, parent, spec, context, xy):
+    destination = part.DrawingSheets.CurrentDrawingSheet
+    source = next(sheet for sheet in part.DrawingSheets
+                  if any(view.Tag == parent.Tag for view in sheet.GetDraftingViews()))
+    if source.Tag == destination.Tag:
+        return _detail(part, parent, spec, context, xy)
+    # NX requires the parent to be on the active sheet during Detail creation.
+    # Transfer the native detail before adding any dependent annotations.
+    source.Open()
+    try:
+        detail = _detail(part, parent, spec, context, xy)
+        if hasattr(part.DraftingViews, "MoveViewsToDrawing"):
+            part.DraftingViews.MoveViewsToDrawing([detail], destination)
+        else:
+            import NXOpen.UF
+            NXOpen.UF.UFSession.GetUFSession().Draw.MoveViewToDrawing(detail.Tag, destination.Tag)
+    finally:
+        destination.Open()
+    if not any(view.Tag == detail.Tag for view in destination.GetDraftingViews()):
+        raise RuntimeError("Cross-sheet detail was not transferred to " + destination.Name)
+    return detail
 
 
 def _view_scale(spec, plan, layout=None):
@@ -300,7 +325,7 @@ def create_views(session, part, comp, plan, context, layout, report=None, existi
             if kind in ("Section", "HalfSection", "SteppedSection", "RevolvedSection"):
                 view = _section(part, parent, spec, context, xy, eff_scale)
             elif kind == "Detail":
-                view = _detail(part, parent, spec, context, xy)
+                view = _detail_on_sheet(part, parent, spec, context, xy)
             elif kind in ("Top", "Side", "Auxiliary") and parent is not None:
                 view = _projected(part, parent, xy, eff_scale)
             else:
@@ -385,16 +410,25 @@ def reconcile_views(part, plan, context, layout, report):
     import NXOpen.Drawings as D
     uf = NXOpen.UF.UFSession.GetUFSession()
     views = {}
+    view_sheets = {}
+    sheet_scales = {spec["name"]: spec.get("sheet_scale") or plan["sheet_scale"]
+                    for spec in plan.get("sheets", [])}
+    report["sheet_scales_readback"] = []
     for sheet in part.DrawingSheets:
         sheet.Open()
         if sheet.ProjectionAngle != D.DrawingSheet.ProjectionAngleType.FirstAngle:
             raise RuntimeError("Reopened sheet does not use first-angle projection: " + sheet.Name)
+        num, den = sheet.GetScale()
+        if abs(num / den - parse_scale(sheet_scales.get(sheet.Name, plan["sheet_scale"]))[2]) > 1e-5:
+            raise RuntimeError("Reopened sheet has an incorrect scale: " + sheet.Name)
+        report["sheet_scales_readback"].append({"sheet": sheet.Name, "scale": [num, den]})
         for v in sheet.GetDraftingViews():
             if v.HasUserAttribute(VIEW_ID, NXOpen.NXObject.AttributeType.String, -1):
                 key = v.GetStringUserAttribute(VIEW_ID, -1)
                 if key in views:
                     raise ValueError("Duplicate native view ID " + key)
                 views[key] = v
+                view_sheets[key] = sheet.Tag
     report["views_readback"] = []
     for spec in plan["views"]:
         vid, kind = spec["view_id"], spec["type"]
@@ -419,7 +453,7 @@ def reconcile_views(part, plan, context, layout, report):
         before = report.get("model_origin_on_sheet_before_annotations", {}).get(vid)
         if before is not None and _distance(before, projected_origin) > 0.05:
             raise RuntimeError("Projected model geometry moved during annotation/save: " + vid)
-        if parent is not None:
+        if parent is not None and view_sheets[vid] == view_sheets[spec["parent_view_id"]] and kind != "Detail":
             parent_xy = layout["view_placements"][spec["parent_view_id"]]["center_mm"]
             planned_delta = [x-y for x,y in zip(expected_xy, parent_xy)]
             axis = max(range(2), key=lambda i: abs(planned_delta[i]))

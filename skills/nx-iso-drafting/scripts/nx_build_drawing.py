@@ -108,7 +108,7 @@ def run_build(job, report):
     import NXOpen
     from nx_views import (create_drawing, create_views, reconcile_views, check_master,
                           update, close_part, open_part, save_part)
-    from nx_annotations import build_annotations, reconcile_annotations
+    from nx_annotations import build_annotations, curve_inventory, reconcile_annotations
     from nx_export import export_pdf
     from nx_notes import place_notes, reconcile_notes
     from nx_title import bind_title, title_cells, check_title
@@ -124,16 +124,24 @@ def run_build(job, report):
     from nx_annotations import _records
     report["layout_patches"] = list(patch_map.values())
     all_views = {}
-    for index, (sid, subplan, placement) in enumerate(sheet_plans(plan, layout)):
+    pages = list(sheet_plans(plan, layout))
+    page_views = {}
+    for sid, subplan, placement in pages:
         sheets[sid].Open()
         report["step"] = "create_views"
         views = create_views(session, part, component, subplan, context, placement, report, existing_views=all_views)
         all_views.update(views)
+        page_views[sid] = views
+    # Native detail boundaries and section geometry belong to the view stage.
+    # Snapshot only after every view is built, before any annotation is created.
+    report["_pre_annotation_curves"] = curve_inventory(part)
+    for index, (sid, subplan, placement) in enumerate(pages):
+        sheets[sid].Open()
         report["step"] = "annotations"
         if index == 0:
             place_notes(part, plan, profile)
         patches = [patch_map[ident] for _, ident, _ in _records(subplan) if ident in patch_map]
-        build_annotations(part, views, subplan, context, placement, profile, patches, report,
+        build_annotations(part, page_views[sid], subplan, context, placement, profile, patches, report,
                           verify_immediately=False)
     update(session, "Update drawing before saving")
     save_part(part)

@@ -10,6 +10,8 @@ from nx_compat import VerificationError, fit_parts, fit_enum, limits_at_measurem
 from nx_geom_map import matrix_point, choose_one, parallel_pairs
 from nx_annotations import (_check_shift, _extension_clearance, _frame_slot, _oriented_box,
                             _records, _resolve_datum_member_modifiers, _size_modifier_tokens, _target_dimension)
+from nx_annotations import _check_annotation_curves, _native_hole_callout, curve_inventory
+from nx_hole_callouts import supplementary_text
 from nx_annotation_text import self_text_hits
 from nx_annotation_layout import (_frame_offsets, _group_trials, _on_requested_side, frame_leader_side,
                                   frame_station_valid, size_stations, stacked_frame_gap)
@@ -18,6 +20,28 @@ from nx_sheets import pitch_circle_members
 
 
 class AnnotationContracts(unittest.TestCase):
+    def test_native_hole_factory_requires_api_and_preserves_toleranced_size(self):
+        plan = dict(dim_type="Diameter", use_hole_callout=True)
+        collection = SimpleNamespace(CreateHoleCalloutDimensionBuilder=lambda _: None)
+        self.assertFalse(_native_hole_callout(SimpleNamespace(),plan))
+        self.assertTrue(_native_hole_callout(collection,plan))
+        self.assertFalse(_native_hole_callout(collection,dict(plan, upper_tol=.05, lower_tol=0.)))
+        self.assertEqual(supplementary_text(dict(through=True,counterbore_diameter=10.,counterbore_depth=3.)),
+                         "通孔 <#B><o>10 <#D>3")
+
+    def test_template_lines_can_change_handles_but_forged_angle_ray_is_rejected(self):
+        line_type = type("Line",(SimpleNamespace,),{})
+        old = line_type(StartPoint=(0.,0.,0.), EndPoint=(1.,0.,0.), Layer=1, JournalIdentifier="old")
+        new = line_type(StartPoint=(1.,0.,0.), EndPoint=(0.,0.,0.), Layer=1, JournalIdentifier="new")
+        part = SimpleNamespace(Curves=[old])
+        baseline = curve_inventory(part)
+        part.Curves = [new]
+        _check_annotation_curves(part, {}, {"dimensions":[]}, {}, baseline)
+        part.Curves.append(new)
+        with patch("nx_annotations.item_id",return_value="D_99_R1"):
+            with self.assertRaisesRegex(VerificationError,"Illegal raw 2D curve"):
+                _check_annotation_curves(part, {}, {"dimensions":[]}, {}, baseline)
+
     def test_frame_attaches_to_an_arrow_or_to_a_separate_extension_station(self):
         arrows = [(28.,65.), (28.,98.)]
         lines = [dict(type="Extension",start=(28.,y),end=(56.,y)) for y in (65.,98.)]

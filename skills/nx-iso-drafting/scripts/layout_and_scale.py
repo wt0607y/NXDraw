@@ -377,6 +377,8 @@ def compute_optimal_a3_scale_and_layout(
         for s in plan.get("sheets", [])
         if isinstance(s, dict) and s.get("sheet_id") and s.get("sheet_scale")
     }
+    if all(sid in sheet_scale_overrides for sid, _ in groups) and not requested_scale:
+        all_scales = [sheet_scale_overrides[groups[0][0]]]
     feasible = []  # type: List[Tuple[str, float, bool, Dict[str, Any]]]
     for s_str in all_scales:
         _, _, factor = parse_scale(s_str)

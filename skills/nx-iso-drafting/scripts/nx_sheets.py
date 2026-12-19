@@ -119,9 +119,10 @@ def check_sheet_membership(part, plan, view_objects):
 
 
 def section_letter_rows(part, uf, sheet_tag):
-    """Read the 58 section-arrow lettering from sheet-owned, parametric NX notes."""
+    """Read native section letters and detail markers on the requested sheet."""
     import NXOpen
     from nx_annotations import _text_box
+    from nx_line_audit import native_lines
 
     sheet_view = NXOpen.TaggedObjectManager.GetTaggedObject(uf.Draw.AskViewOfDrawing(sheet_tag))
     sheet = NXOpen.TaggedObjectManager.GetTaggedObject(sheet_tag)
@@ -135,6 +136,20 @@ def section_letter_rows(part, uf, sheet_tag):
             rows["Section letter " + note.JournalIdentifier] = {
                 "text_bbox_mm": _text_box(uf, note).to_dict(), "lines": []
             }
+    tag = 0
+    # UF_drafting_entity_type and UF_draft_label_on_parent_subtype. NX omits
+    # these internally generated detail labels from the public Labels collection.
+    while True:
+        tag = uf.Obj.CycleObjsInPart(part.Tag, 25, tag)
+        if not tag:
+            break
+        if tuple(uf.Obj.AskTypeAndSubtype(tag)) == (25, 22):
+            dependent, view_name = uf.View.AskViewDependentStatus(tag)
+            if dependent and view_name == sheet_view.Name:
+                label = NXOpen.TaggedObjectManager.GetTaggedObject(tag)
+                rows["Detail marker " + label.JournalIdentifier] = {
+                    "text_bbox_mm": _text_box(uf, label).to_dict(), "lines": native_lines(part, label)
+                }
     return rows
 
 

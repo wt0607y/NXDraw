@@ -25,11 +25,11 @@ def _plain(text):
     return text.replace("∅", "Ø").replace("⌀", "Ø")
 
 
-def _encode(text, base, symbol, latin):
+def _encode(text, base, symbol, latin, chinese=None):
     runs = []
     current = base
     for c in text:
-        font = symbol if c in _SYMBOL_FONT_CHARS else latin if ord(c) < 128 else base
+        font = symbol if c in _SYMBOL_FONT_CHARS else latin if ord(c) < 128 or c in "±°Ø∅⌀×" else (chinese or base)
         if font != current:
             runs.append("<F{}>".format(font))
             current = font
@@ -151,10 +151,7 @@ def resolve_58_fonts(part, profile=None):
     sym_name = fonts_cfg.get("symbol_fallback_font", "Segoe UI Symbol")
 
     font = part.Fonts.AddFont(cn_name, NXOpen.FontCollection.Type.Nx)
-    try:
-        latin = part.Fonts.AddFont(en_name, NXOpen.FontCollection.Type.Nx)
-    except NXOpen.NXException:
-        latin = font
+    latin = part.Fonts.AddFont(en_name, NXOpen.FontCollection.Type.Nx)
     try:
         sym = part.Fonts.AddFont(sym_name, NXOpen.FontCollection.Type.Standard)
     except NXOpen.NXException:

@@ -19,7 +19,8 @@ def text_components(part, obj):
         result = []
         for component in components:
             text = list(component.GetText())
-            if not any(text) or component.Length <= 0 or component.Height <= 0:
+            length, height = component.Length, component.Height
+            if not any(text) or not (math.isfinite(length) and math.isfinite(height) and length > .001 and height > .001):
                 continue
             origin = component.AdjustedOrigin
             top = component.GetDistanceToTop()
@@ -30,8 +31,8 @@ def text_components(part, obj):
                     "angle": component.GetAngle(),
                     "box": {
                         "xmin": 0.0,
-                        "xmax": component.Length,
-                        "ymin": top - component.Height,
+                        "xmax": length,
+                        "ymin": top - height,
                         "ymax": top,
                     },
                 }
