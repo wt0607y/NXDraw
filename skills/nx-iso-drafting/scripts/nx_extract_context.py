@@ -271,6 +271,7 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
             hkind,
             spec,
             f.get("is_through"),
+            f.get("coordinate_space"),
             f.get("_body_identity"),
             f.get("_native_pattern"),
             f.get("_declared_pattern"),
@@ -454,6 +455,8 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
             "machining_priority": classify_machining_priority(roles, None),
             "mating_constraints": all_mates,
         }
+        if members[0].get("coordinate_space"):
+            pat["coordinate_space"] = members[0]["coordinate_space"]
         merged.append(pat)
 
     # Remove internal helper key on single features too
@@ -549,17 +552,25 @@ def select_instance(instances, selector):
     return matches[0]
 
 
+def solid_body_faces(part):
+    part.LoadFully()
+    for body in part.Bodies:
+        if body.IsSolidBody:
+            # NX can expose an empty feature result as a solid, even in MODEL.
+            faces = body.GetFaces()
+            if len(faces):
+                yield body, faces
+
+
 def body_sources(part, selected_path, instances, aggregate):
     result = []
 
     def add(proto, path, component):
-        proto.LoadFully()
-        for body in proto.Bodies:
-            if body.IsSolidBody:
-                obj = component.FindOccurrence(body) if component is not None else body
-                if obj is None:
-                    raise ValueError("Solid body is unavailable in occurrence " + str(path))
-                result.append((obj, body, proto, path, component))
+        for body, faces in solid_body_faces(proto):
+            obj = component.FindOccurrence(body) if component is not None else body
+            if obj is None:
+                raise ValueError("Solid body is unavailable in occurrence " + str(path))
+            result.append((obj, body, faces, proto, path, component))
 
     add(part, selected_path, None)
     if aggregate:
@@ -739,10 +750,7 @@ def inspect_occurrence_mates(uf, target, path, rows, instances, assembly_scale, 
     for comp, other_path in instances[1:]:
         if comp.Tag == target.Tag or other_path.startswith(path + "/"):
             continue
-        comp.Prototype.LoadFully()
-        for b in comp.Prototype.Bodies:
-            if not b.IsSolidBody:
-                continue
+        for b, faces in solid_body_faces(comp.Prototype):
             ob = comp.FindOccurrence(b)
             if ob is None:
                 continue
@@ -750,7 +758,7 @@ def inspect_occurrence_mates(uf, target, path, rows, instances, assembly_scale, 
             near = [(f, obj, d) for f, obj, d in targets if bbox_intersects(d[3], bb, 2.0 / assembly_scale)]
             if not near:
                 continue
-            for proto_face in b.GetFaces():
+            for proto_face in faces:
                 peer = comp.FindOccurrence(proto_face)
                 if peer is None:
                     continue
@@ -874,7 +882,7 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
         data_rows = []
         by_tag = {}
         features = []
-        for obj, proto_body, owner, path, occ in bodies:
+        for obj, proto_body, proto_faces, owner, path, occ in bodies:
             occurrence_key = json.dumps(stable_instance_chain(uf,occ),ensure_ascii=False) if occ is not None else None
             src_path = owner.FullPath
             factor = scale
@@ -886,7 +894,7 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
                 bounds[i + 3] = max(bounds[i + 3], bb[i + 3])
             semantics = map_faces_to_feature_semantics(owner)
             rows = []
-            for pf in proto_body.GetFaces():
+            for pf in proto_faces:
                 face = occ.FindOccurrence(pf) if occ is not None else pf
                 ref = face_ref(uf, pf, owner, path)
                 if occurrence_key is not None:
@@ -1021,7 +1029,7 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
                 by_tag[pf.Tag] = f
             for row in rows:
                 f = row.get("feature")
-                if not f or not f.get("is_internal"):
+                if not f or f["type"] != "CylindricalFace" or not f.get("is_internal"):
                     continue
                 try:
                     f["is_through"] = detect_through(uf, row, rows, bb, factor)

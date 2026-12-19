@@ -7,8 +7,8 @@ import unittest
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "nx-iso-drafting", "scripts"))
-from extract_geometry import hole_wall_evidence, part_units, rectangular_grid
-from nx_extract_context import cluster_hole_patterns, finalize_features, material_finish, select_instance
+from extract_geometry import cylinder_interval, dot, hole_wall_evidence, part_units, rectangular_grid
+from nx_extract_context import body_sources, cluster_hole_patterns, finalize_features, material_finish, select_instance
 
 
 def hole(x, y, depth=8.0, spec=None):
@@ -28,6 +28,43 @@ def hole(x, y, depth=8.0, spec=None):
 
 
 class ExtractionTests(unittest.TestCase):
+    def test_oblique_hole_extrema_supply_three_independent_parasolid_directions(self):
+        direction = 1.0 / math.sqrt(2.0)
+        axis = [direction, 0.0, direction]
+        calls = []
+
+        def ask_extreme(tag, primary, secondary, tertiary):
+            self.assertEqual(tag, 7)
+            for vector in (primary, secondary, tertiary):
+                self.assertAlmostEqual(dot(vector, vector), 1.0)
+            for a, b in ((primary, secondary), (primary, tertiary), (secondary, tertiary)):
+                self.assertAlmostEqual(dot(a, b), 0.0)
+            calls.append(primary)
+            return tag, [5.0 * c for c in primary]
+
+        uf = SimpleNamespace(Modeling=SimpleNamespace(AskExtreme=ask_extreme))
+        lo, hi = cylinder_interval(uf, 7, axis, None, 1.0)
+        self.assertEqual(len(calls), 2)
+        self.assertAlmostEqual(lo, -5.0)
+        self.assertAlmostEqual(hi, 5.0)
+
+    def test_empty_solid_placeholder_is_excluded_from_occurrence_geometry(self):
+        faces = [object()]
+        solid = SimpleNamespace(IsSolidBody=True, GetFaces=lambda: faces)
+        placeholder = SimpleNamespace(IsSolidBody=True, GetFaces=lambda: [])
+        component_part = SimpleNamespace(LoadFully=lambda: None, Bodies=[placeholder, solid])
+        root = SimpleNamespace(LoadFully=lambda: None, Bodies=[placeholder])
+        occurrence_body = object()
+
+        def find_occurrence(body):
+            self.assertIs(body, solid)
+            return occurrence_body
+
+        occurrence = SimpleNamespace(Prototype=component_part, FindOccurrence=find_occurrence)
+        self.assertEqual(body_sources(root, None, [], False), [])
+        self.assertEqual(body_sources(root, None, [(None, '/'), (occurrence, '/box')], True),
+                         [(occurrence_body, solid, faces, component_part, '/box', occurrence)])
+
     def test_template_material_attribute(self):
         attributes = {"MATERIALS": "铝合金 6061-T6"}
         part = SimpleNamespace(
@@ -67,6 +104,16 @@ class ExtractionTests(unittest.TestCase):
         self.assertEqual(len(cluster_hole_patterns(features, [])), 4)
         self.assertTrue(rectangular_grid([[x, y, 0.0] for x, y in points], [0.0, 0.0, 1.0]))
         self.assertFalse(rectangular_grid([[x, y, i] for i, (x, y) in enumerate(points)], [0.0, 0.0, 1.0]))
+
+    def test_grouped_assembly_holes_retain_their_coordinate_space(self):
+        sample = [hole(x, y) for x in (0.0, 10.0) for y in (0.0, 20.0)]
+        for feature in sample:
+            feature["coordinate_space"] = "assembly"
+        group, = cluster_hole_patterns(sample, [])
+        self.assertEqual(group["coordinate_space"], "assembly")
+        sample[0]["coordinate_space"] = "prototype"
+        features = cluster_hole_patterns(sample, [])
+        self.assertEqual(sum(f.get("count", 1) for f in features if f["coordinate_space"] == "prototype"), 1)
 
     def test_identifier_and_instance_ambiguities(self):
         features = finalize_features([{"feat_id": "F_01"}, {"feat_id": "F_03"}], [4.0, 5.0, 6.0])

@@ -58,9 +58,19 @@ def cylinder_interval(uf, tag, axis, box, scale):
         ends = sorted([box[aligned] * axis[aligned], box[aligned + 3] * axis[aligned]])
     else:
         ask = uf_method(uf, "AskExtreme")
+        reference = min(range(3), key=lambda i: abs(axis[i]))
+        j, k = (reference + 1) % 3, (reference + 2) % 3
+        normal = [0.0, 0.0, 0.0]
+        normal[j] = axis[k]
+        normal[k] = -axis[j]
+        normal = scaled(normal, 1.0 / math.sqrt(dot(normal, normal)))
+        ax, ay, az = axis
+        nx, ny, nz = normal
+        binormal = [ay * nz - az * ny, az * nx - ax * nz, ax * ny - ay * nx]
         ends = []
         for sign in (-1.0, 1.0):
-            unused, pt = ask(tag, scaled(axis, sign), [0.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+            # Parasolid requires a basis, even when only the axial extreme is used.
+            _, pt = ask(tag, scaled(axis, sign), normal, scaled(binormal, sign))
             ends.append(dot(pt, axis))
     return [end * scale for end in ends]
 
