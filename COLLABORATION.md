@@ -46,7 +46,10 @@
   - 修复 `.github/workflows/ci.yml` 中 Ubuntu runner 上 Python `3.8` 不可用报错（更新为 `["3.10", "3.11", "3.12"]`）。
 
 ### 待 Codex 接棒（NX 12 / 2606 实机联调与真件验收）
-- [ ] **T1（模板恢复）**：配合 `nx-template` 恢复 `C:\Grind\codex\NX\NX_Template` 与本机 `ZNX_Template`（`nx_GB_Custom_Drafting_Standard_site.dpv`、`58A3-noviews-template.prt`、`58A3-noviews-asm-template.prt`）中中文=`chinesef_fs`、英文/数字/公差/分区=`kanji` 的字库槽位。
+
+**工作锁**：Codex 持有 T2。NX 实机作业通过 `Global\NXDraw-Batch` 串行执行。
+
+- [x] **T1（模板恢复）**：源工程与 NX 12 的零件／装配模板已核验 `chinesef_fs`、`kanji`、字高 3.5 mm、宽高比 1.0 和线宽 0.25 mm。用 NX 12 修复 DC 2606 的两份模板副本，部署到对应 `ZNX_Template`，并同步恢复 `startup` 和 `drafting_standards` 下的字体与字号槽位。DC 2606 冷重开核对每份模板 18 个标题栏单元格，内容指纹与恢复前一致。
 - [ ] **T2（新原生能力真机复核）**：在 NX 12 + NX 2606 上实机验证本次合入的原生倒角尺寸、原生孔标注、原生带 `FilledArrow` 局部注释、`sheets[].sheet_scale` 逐页比例、以及零 `CreateLine` 门禁；同时排查 NX 12 保存含双框格副本时关闭阶段报错的原因。
 - [ ] **T3（补齐剩余原生对象）**：将样板已定义的**基准目标（Datum Target）**、**装配球标（ID Symbol / Balloon）**与**明细栏（Parts List）**接入 `nx_annotations.py` 的建图与冷启动回读清单。
 - [ ] **T4（真件闭环试金石）**：用更新后的 `nx-iso-drafting` 完成 `A6.5_箱体机加_4mm_R04` 返修（最后装配图只要上下箱体、不要上盖），确认 300 DPI PNG 字体一致、零假引线、零悬空关联，并将实机踩坑点回写到本节下方的演进记录。
