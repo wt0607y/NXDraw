@@ -239,6 +239,11 @@ function Invoke-ActionProcess {
         $psi.FileName = $standalonePy
         $psi.Arguments = '"' + $scriptFile + '" --job "' + (Resolve-Path -LiteralPath $JobJson).Path + '"'
     } else {
+        $deadline = [DateTime]::UtcNow.AddSeconds(55)
+        while (Get-Process -Name run_journal -ErrorAction SilentlyContinue) {
+            if ([DateTime]::UtcNow -ge $deadline) { throw 'Existing NX run_journal.exe did not exit' }
+            Start-Sleep -Milliseconds 400
+        }
         $psi.FileName = Join-Path $selectedRoot 'NXBIN\run_journal.exe'
         $psi.Arguments = '"' + (Join-Path $ScriptDir 'nx_journal.py') + '"'
     }

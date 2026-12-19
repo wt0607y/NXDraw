@@ -28,6 +28,15 @@ class ValidationCases(unittest.TestCase):
     def test_golden_plan(self):
         self.assertEqual(self.issues(), [])
 
+    def test_hole_callout_only_covers_depth_with_native_extent_evidence(self):
+        self.plan["dimensions"] = [d for d in self.plan["dimensions"] if d["dim_id"] != "D_02"]
+        diameter = next(d for d in self.plan["dimensions"] if d["dim_id"] == "D_01")
+        diameter["use_hole_callout"] = True
+        self.assertIn("MISSING_FUNCTIONAL_DEPTH", self.codes())
+        bore = next(f for f in self.context["features"] if f["feat_id"] == "F_02")
+        bore["native_hole"] = {"feature_journal_id": "HOLE(2)", "diameter": 62.0, "through": False, "depth": 12.0}
+        self.assertNotIn("MISSING_FUNCTIONAL_DEPTH", self.codes())
+
     def test_native_datum_target_requires_unambiguous_contact_and_area_size(self):
         datum = self.plan["datums"][0]
         target = dict(target_id="A1",target_type="CircularArea",feat_id=datum["feat_id"],

@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "nx-iso-drafting", "scripts"))
-from extract_geometry import cylinder_interval, dot, hole_wall_evidence, part_units, rectangular_grid
+from extract_geometry import cylinder_angular_span, cylinder_interval, dot, hole_wall_evidence, part_units, rectangular_grid
 from nx_extract_context import body_sources, cluster_hole_patterns, finalize_features, material_finish, select_instance
 
 
@@ -114,6 +114,17 @@ class ExtractionTests(unittest.TestCase):
         sample[0]["coordinate_space"] = "prototype"
         features = cluster_hole_patterns(sample, [])
         self.assertEqual(sum(f.get("count", 1) for f in features if f["coordinate_space"] == "prototype"), 1)
+
+    def test_cylindrical_fillet_array_is_not_a_hole_pattern(self):
+        uf = SimpleNamespace(Modeling=SimpleNamespace(
+            AskFaceUvMinmax=lambda tag: [0.0, math.pi / 2.0, -0.02, 0.02],
+            AskFacePeriodicity=lambda tag: (1, 2.0 * math.pi, 0, 0.0)))
+        span = cylinder_angular_span(uf, 7)
+        self.assertAlmostEqual(span, 90.0)
+        features = [hole(x, y) for x in (0.0, 10.0) for y in (0.0, 20.0)]
+        for f in features:
+            f["cylindrical_span_deg"] = span
+        self.assertEqual(len(cluster_hole_patterns(features, [])), 4)
 
     def test_identifier_and_instance_ambiguities(self):
         features = finalize_features([{"feat_id": "F_01"}, {"feat_id": "F_03"}], [4.0, 5.0, 6.0])

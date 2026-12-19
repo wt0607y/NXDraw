@@ -7,19 +7,83 @@ from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "nx-iso-drafting", "scripts"))
 from nx_compat import VerificationError, fit_parts, fit_enum, limits_at_measurement
-from nx_geom_map import matrix_point, choose_one, parallel_pairs, stable_instance_chain
+from nx_geom_map import ViewGeometry, matrix_point, choose_one, collapse_pairs, parallel_pairs, stable_instance_chain
 from nx_annotations import (_check_shift, _extension_clearance, _frame_slot, _oriented_box,
                             _records, _resolve_datum_member_modifiers, _size_modifier_tokens, _target_dimension)
 from nx_annotations import _check_annotation_curves, _native_hole_callout, curve_inventory
-from nx_hole_callouts import supplementary_text
+from nx_hole_callouts import check_target, supplementary_text
 from nx_annotation_text import self_text_hits
 from nx_annotation_layout import (_frame_offsets, _group_trials, _on_requested_side, frame_leader_side,
                                   frame_station_valid, size_stations, stacked_frame_gap)
 from layout_and_scale import QuadrantLayoutPlanner, Rect2D
 from nx_sheets import pitch_circle_members
+from nx_views import check_master
 
 
 class AnnotationContracts(unittest.TestCase):
+    def test_master_reference_requires_model_and_a_single_root_component(self):
+        path = os.path.abspath("master.prt")
+        component = SimpleNamespace(Prototype=SimpleNamespace(FullPath=path), ReferenceSet="MODEL")
+        children = [component]
+        root = SimpleNamespace(GetChildren=lambda: children)
+        part = SimpleNamespace(ComponentAssembly=SimpleNamespace(RootComponent=root))
+        self.assertEqual(check_master(part, path), {"path": path, "reference_set": "MODEL"})
+        component.ReferenceSet = "Entire Part"
+        with self.assertRaisesRegex(RuntimeError, "MODEL reference set"):
+            check_master(part, path)
+        component.ReferenceSet = "MODEL"
+        children.append(SimpleNamespace(Prototype=SimpleNamespace(FullPath="extra.prt"), ReferenceSet="MODEL"))
+        with self.assertRaisesRegex(RuntimeError, "exactly one"):
+            check_master(part, path)
+
+    def test_projection_index_preserves_occurrence_and_projection_order(self):
+        part = SimpleNamespace(FullPath=r"C:\fixture\housing.prt")
+        model = SimpleNamespace(OwningPart=part, JournalIdentifier="face")
+        root = SimpleNamespace(Parent=None, JournalIdentifier="root")
+        left = SimpleNamespace(Parent=root, JournalIdentifier="left")
+        right = SimpleNamespace(Parent=root, JournalIdentifier="right")
+        a = SimpleNamespace(Tag=1, IsOccurrence=True, Prototype=model, SolidFaceType=22, OwningComponent=left)
+        b = SimpleNamespace(Tag=2, IsOccurrence=True, Prototype=model, SolidFaceType=22, OwningComponent=right)
+        objects = [SimpleNamespace(Tag=i, face=f) for i, f in enumerate((a, b, a), 3)]
+        body = SimpleNamespace(DraftingCurves=objects)
+        view = SimpleNamespace(Name="front", DraftingBodies=[body])
+        src = dict(part_path=part.FullPath, face_journal_id="face", occurrence_path="/source/left")
+        feat = dict(feat_id="F_01", coordinate_space="assembly", source_faces=[src, src])
+        with patch("nx_geom_map.parents", side_effect=lambda obj: [obj.face]), \
+                patch("nx_geom_map._curve_geometry", side_effect=lambda *args: {"type": "line"}):
+            geometry = ViewGeometry(None, view)
+            self.assertEqual([c["obj"].Tag for c in geometry.candidates(feat, {})], [3, 5])
+            feat["coordinate_space"] = "prototype"
+            self.assertEqual([c["obj"].Tag for c in geometry.candidates(feat, {})], [3, 4, 5])
+
+    def test_hole_package_depth_and_identity_must_agree_with_extraction(self):
+        plan = {"dim_type": "Diameter", "nominal": 6.0}
+        values = {"diameter": 6.0, "depth": 12.0, "through": False}
+        feature = {"native_hole": dict(values, feature_journal_id="HOLE(1)")}
+        package = SimpleNamespace(JournalIdentifier="HOLE(1)")
+        check_target(plan, values, feature, package)
+        with self.assertRaisesRegex(VerificationError, "depth from extraction"):
+            check_target(plan, dict(values, depth=9.0), feature, package)
+        with self.assertRaisesRegex(VerificationError, "different native Hole Package"):
+            check_target(plan, values, feature, SimpleNamespace(JournalIdentifier="HOLE(2)"))
+
+    def test_envelope_scans_all_visible_geometry_once_per_support_normal(self):
+        def line(x, y, height):
+            return {"type": "line", "start": (x, y), "end": (x, y + height), "center": (x, y + height / 2)}
+
+        class Visible(list):
+            scans = 0
+
+            def __iter__(self):
+                self.scans += 1
+                return super(Visible, self).__iter__()
+
+        a, b = line(0.0, 0.0, 10.0), line(50.0, 0.0, 10.0)
+        candidates = [(line(0.0, i, 2.0), b) for i in range(100)] + [(a, b)]
+        candidates.append((line(1.0, 0.0, 10.0), b))
+        visible = Visible([a, b])
+        self.assertEqual(collapse_pairs(candidates, envelope=True, visible=visible), [(a, b)])
+        self.assertEqual(visible.scans, 1)
     def test_nested_drawing_occurrence_keeps_its_saved_instance_identity(self):
         root = SimpleNamespace(Tag=1,Parent=None,Name="root")
         master = SimpleNamespace(Tag=2,Parent=root,Name="master")

@@ -112,7 +112,10 @@ def faces_and_edges(items):
 
 def face_match(face, feature):
     sources = feature.get("source_faces", [])
-    return any(persistent(face) == source_key(s) and
+    if not sources:
+        return False
+    key = persistent(face)
+    return any(key == source_key(s) and
                (feature.get("coordinate_space") == "prototype" or instance_matches(face,s))
                for s in sources)
 
@@ -214,6 +217,8 @@ class ViewGeometry(object):
         self.uf = uf
         self.curves = []
         self.ignored = []
+        self.curves_by_face = {}
+        identities = {}
         objects = [c for body in view.DraftingBodies for c in body.DraftingCurves] if hasattr(view, "DraftingBodies") else []
         if not objects:
             objects = list(view.AskVisibleObjects())
@@ -230,12 +235,23 @@ class ViewGeometry(object):
                 self.ignored.append(str(exc))
         require(self.curves, "No measurable projected geometry with model parents in {}: {}".format(
             view.Name, self.ignored[:3]))
+        for index, data in enumerate(self.curves):
+            for face in data["faces"]:
+                if face.Tag not in identities:
+                    identities[face.Tag] = persistent(face)
+                self.curves_by_face.setdefault(identities[face.Tag], []).append((index, face))
 
     def candidates(self, feature, item):
         if not feature.get("source_faces"):
             feature["source_faces"] = resolve_legacy_faces(feature,self.curves,self.uf)
         require(feature.get("source_faces"), "{} has no persistent source_faces; re-extract context".format(feature["feat_id"]))
-        found = [c for c in self.curves if any(face_match(f, feature) for f in c["faces"])]
+        source_is_prototype = feature.get("coordinate_space") == "prototype"
+        indices = set()
+        for source in feature["source_faces"]:
+            for index, face in self.curves_by_face.get(source_key(source), ()):
+                if source_is_prototype or instance_matches(face, source):
+                    indices.add(index)
+        found = [self.curves[index] for index in sorted(indices)]
         ids = item.get("source_edge_ids") or []
         if ids:
             found = [c for edge_id in ids for c in found if any(persistent(e)[1] == edge_id for e in c["edges"])]
@@ -269,20 +285,37 @@ def collapse_pairs(pairs, envelope=False, visible=None):
         nx,ny = -dy/length, dx/length
         if nx < -EPS or (abs(nx)<=EPS and ny < 0):
             nx,ny = -nx,-ny
-        project = lambda p:nx*p[0]+ny*p[1]
-        lo,hi = sorted((project(a["center"]),project(b["center"])))
-        if envelope:
-            extent=[]
-            for c in visible:
-                if c["type"] == "arc":
-                    extent.extend([project(c["center"])-c["r_sheet"],project(c["center"])+c["r_sheet"]])
-                else:
-                    extent.extend([project(c["start"]),project(c["end"])])
-            if min(extent)<lo-EPS or max(extent)>hi+EPS:
-                continue
-        key = tuple(round(v,4) for v in (nx,ny,lo,hi))
-        groups.setdefault(key,[]).append((a,b))
-    return [max(m,key=lambda pair:sum(norm(c["start"],c["end"]) for c in pair)) for m in groups.values()]
+        lo, hi = sorted((nx * a["center"][0] + ny * a["center"][1],
+                         nx * b["center"][0] + ny * b["center"][1]))
+        normal = (nx, ny)
+        key = tuple(round(v, 4) for v in (nx, ny, lo, hi))
+        score = length + norm(b["start"], b["end"])
+        groups.setdefault(key, []).append((score, a, b, normal, lo, hi))
+
+    projected_bounds = {}
+    result = []
+    for rows in groups.values():
+        # Keep exact offsets for the envelope check. Rounded values only group
+        # fragments on the same supports.
+        for score, a, b, normal, lo, hi in sorted(rows, key=lambda row: -row[0]):
+            if envelope:
+                if normal not in projected_bounds:
+                    nx, ny = normal
+                    extent = []
+                    for c in visible:
+                        if c["type"] == "arc":
+                            center = nx * c["center"][0] + ny * c["center"][1]
+                            extent.extend((center - c["r_sheet"], center + c["r_sheet"]))
+                        else:
+                            extent.extend((nx * c["start"][0] + ny * c["start"][1],
+                                           nx * c["end"][0] + ny * c["end"][1]))
+                    projected_bounds[normal] = min(extent), max(extent)
+                edge_lo, edge_hi = projected_bounds[normal]
+                if edge_lo < lo - EPS or edge_hi > hi + EPS:
+                    continue
+            result.append((a, b))
+            break
+    return result
 
 
 def distinct_circles(candidates):
@@ -303,17 +336,22 @@ def distinct_circles(candidates):
 
 def parallel_pairs(curves, nominal, scale, secondary=None):
     pairs = []
-    lines = [c for c in curves if c["type"] == "line"]
-    others = [c for c in secondary if c["type"] == "line"] if secondary is not None else lines
-    for idx, a in enumerate(lines):
+    lines = [(c, c["obj"].Tag) for c in curves if c["type"] == "line"]
+    others = [(c, c["obj"].Tag) for c in secondary if c["type"] == "line"] if secondary is not None else lines
+    for idx, (a, a_tag) in enumerate(lines):
         vx, vy = (a["end"][i]-a["start"][i] for i in (0, 1))
         length = math.hypot(vx, vy)
         if length <= EPS:
             continue
-        for b in others if secondary is not None else lines[idx+1:]:
-            if a["obj"].Tag == b["obj"].Tag:
+        ax, ay = a["start"][:2]
+        for b, b_tag in (others if secondary is not None else lines[idx+1:]):
+            if a_tag == b_tag:
                 continue
-            d = lambda p: (vx*(p[1]-a["start"][1])-vy*(p[0]-a["start"][0])) / length
-            if abs(d(b["start"])-d(b["end"])) <= EPS and abs(abs(d(b["center"]))/scale - nominal) <= EPS:
+            bx, by = b["center"][:2]
+            offset = (vx * (by - ay) - vy * (bx - ax)) / length
+            if abs(abs(offset) / scale - nominal) > EPS:
+                continue
+            dx, dy = (b["end"][i] - b["start"][i] for i in (0, 1))
+            if abs(vx * dy - vy * dx) / length <= EPS:
                 pairs.append((a,b))
     return pairs

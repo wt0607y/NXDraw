@@ -54,7 +54,7 @@ def measure_area_mm2(part, face):
 def cylinder_interval(uf, tag, axis, box, scale):
     # The bounding box is exact along the cylinder only for principal axes.
     aligned = max(range(3), key=lambda i: abs(axis[i]))
-    if abs(axis[aligned]) > 1.0 - 1.0e-10:
+    if all(abs(axis[i]) <= 1.0e-10 for i in range(3) if i != aligned):
         ends = sorted([box[aligned] * axis[aligned], box[aligned + 3] * axis[aligned]])
     else:
         ask = uf_method(uf, "AskExtreme")
@@ -73,6 +73,21 @@ def cylinder_interval(uf, tag, axis, box, scale):
             _, pt = ask(tag, scaled(axis, sign), normal, scaled(binormal, sign))
             ends.append(dot(pt, axis))
     return [end * scale for end in ends]
+
+
+def cylinder_angular_span(uf, tag):
+    bounds = uf_method(uf, "AskFaceUvMinmax")(tag)
+    u_status, u_period, v_status, v_period = uf_method(uf, "AskFacePeriodicity")(tag)
+    periodic = [(hi - lo, period) for lo, hi, status, period in (
+        (bounds[0], bounds[1], u_status, u_period),
+        (bounds[2], bounds[3], v_status, v_period),
+    ) if status == 1 and period > 0.0]
+    if len(periodic) != 1:
+        raise ValueError("Cylinder does not report one periodic surface parameter")
+    span, period = periodic[0]
+    if not math.isfinite(span) or span <= 0.0:
+        raise ValueError("Invalid trimmed cylinder angular span")
+    return min(360.0, 360.0 * span / period)
 
 
 def source_face(face, part_path, occurrence_path=None):
@@ -127,7 +142,8 @@ def hole_wall_evidence(uf, target, faces, scale, contact_tol_mm=0.005):
                     location = face["point_mm"][dim]
                     outer = min(abs(location - bbox[i]) for i in (dim, dim + 3)) < contact_tol_mm
                     boundary = "outer_profile_sidewall" if outer else "step_notch_or_pocket_sidewall"
-        if kind == 16 and f.get("is_internal"):
+        if (kind == 16 and f.get("is_internal")
+                and (f.get("native_hole") or (f.get("cylindrical_span_deg", 360.0) or 0.0) >= 359.99)):
             boundary = "other_hole"
             if abs(dot(f["axis"], axis)) >= 1.0 - 1.0e-8:
                 separation = axis_distance(axis_pt, f["axis_point_mm"], axis)

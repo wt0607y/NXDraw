@@ -387,7 +387,7 @@ def _dimension(part, geo, item, feature, extra, xy, origin_feature=None, free_te
         require(circle is not None, "Hole callout requires a visible circular projection")
         package, occurrence = source_package(circle["faces"], feature)
         values = package_values(package)
-        check_target(item, values)
+        check_target(item, values, feature, package)
     use_hole_callout = _native_hole_callout(collection, item)
     if dtype == "PCD":
         require(pitch_members, "PCD is missing its verified native pattern members")
@@ -562,7 +562,8 @@ def _prepare_linear_layout(part, plan, features, geometry, locators, edits, prof
         preferred = prior.get("new_quadrant") or dim.get("quadrant_hint")
         bound = dict(dim, quadrant_hint=preferred) if preferred else dim
         extra = geo.candidates(features[dim["reference_feat_id"]], {}) if dim.get("reference_feat_id") else None
-        points = _linear_operands(geo, bound, feature, extra, curves, _scale(geo.uf, geo.view))
+        scale = _scale(geo.uf, geo.view)
+        points = _linear_operands(geo, bound, feature, extra, curves, scale)
         if kind in ("CoordX", "CoordY"):
             axis = 0 if kind == "CoordX" else 1
         elif points[0].get("snap") == "Start":
@@ -578,8 +579,11 @@ def _prepare_linear_layout(part, plan, features, geometry, locators, edits, prof
             preferred = "Top" if axis == 0 else "Right"
         paper = _paper_operands(geo, dim, points, preferred)
         sides = ("Top","Bottom") if axis == 0 else ("Left","Right")
-        by_side = {side:_linear_operands(geo,dict(dim,quadrant_hint=side),feature,extra,curves,_scale(geo.uf, geo.view))
-                   for side in sides}
+        by_side = {side: points for side in sides}
+        if kind in ("CoordX", "CoordY", "Depth"):
+            for side in sides:
+                if side != preferred:
+                    by_side[side] = _linear_operands(geo, dict(dim, quadrant_hint=side), feature, extra, curves, scale)
         side_points = {side:_paper_operands(geo,dim,operands,side) for side,operands in by_side.items()}
         interfaces = geo.curves + section_edges.get(vid,[])
         gaps = {side:_extension_clearance(interfaces,ps,axis,side) for side,ps in side_points.items()}
@@ -1438,7 +1442,7 @@ def _hole_read(part, obj, item, feature, geo, faces):
     else:
         package, _ = source_package(faces, feature)
     values = package_values(package)
-    check_target(item, values)
+    check_target(item, values, feature, package)
     if native:
         plotted = [_plain(s) for row in text_components(part,obj) for s in row["text"]]
         numeric = [float(line.strip()) for line in plotted if re.fullmatch(r"[+-]?\d+(?:\.\d+)?",line.strip())]
@@ -2599,7 +2603,7 @@ def _datum_ink(part, uf, obj, mode, curve=None, parent=None):
     return {"mode":mode,"triangle_mm":list(tip),"frame_connection_mm":list(stem)}
 
 
-def reconcile_annotations(part, views, plan, context, report, supplemental=None):
+def reconcile_annotations(part, views, plan, context, report, supplemental=None, profile=None):
     from nx_annotation_layout import frame_side, stacked_frame_gap
     from nx_annotation_text import dimension_presentation, native_basic_frames, self_text_hits, text_components
     from nx_sheets import (hole_center_marks, pitch_circle_members, section_letter_rows,
@@ -2628,6 +2632,14 @@ def reconcile_annotations(part, views, plan, context, report, supplemental=None)
     updated("Update reopened annotations before verification")
     geometry = {k:ViewGeometry(uf,v) for k,v in views.items()}
     view_boxes = {k:_view_bounds(g) for k,g in geometry.items()}
+    report["view_bounds_readback_mm"] = {key: bounds.to_dict() for key, bounds in view_boxes.items()}
+    if profile is not None:
+        sheet = profile["sheet_a3_mm"]
+        for vid, bounds in view_boxes.items():
+            require(bounds.xmin >= sheet["margin_left"] and bounds.ymin >= sheet["margin_bottom"]
+                    and bounds.xmax <= sheet["width"] - sheet["margin_right"]
+                    and bounds.ymax <= sheet["height"] - sheet["margin_top"],
+                    "Reopened view {} crosses the usable A3 border: {}".format(vid, bounds.to_dict()))
     features = _features(context)
     frame_targets = _frame_targets(plan, features)
     pitch = pitch_circle_members(geometry,plan,features)

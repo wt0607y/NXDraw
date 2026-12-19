@@ -6,7 +6,7 @@
 
 ## 1. 六大机械零件族的视图与剖切策略
 
-所有视图统一遵循**第一角画法（`ISO_FIRST_ANGLE`）**，关闭杂乱内部虚线与相切边（`HiddenLine = False`、`SmoothEdge = False`）。
+所有视图统一遵循**第一角画法（`ISO_FIRST_ANGLE`）**。启用 NX 隐线消除（`HiddenLine = True`），隐藏线线型设为不可见（`Font = Invisible`），关闭相切边（`SmoothEdge = False`）。
 
 | 零件族 | 主视图摆放原则 | 推荐剖视与辅助视图组合 | 重点表达与避坑要点 |
 |---|---|---|---|

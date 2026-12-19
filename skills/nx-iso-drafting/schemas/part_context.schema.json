@@ -106,6 +106,25 @@
           "half_angle_deg": { "type": ["number", "null"] },
           "is_internal": { "type": ["boolean", "null"] },
           "diameter_mm": { "type": ["number", "null"] },
+          "cylindrical_span_deg": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 360 },
+          "native_hole": {
+            "type": "object",
+            "required": ["feature_journal_id", "diameter", "through"],
+            "additionalProperties": false,
+            "properties": {
+              "feature_journal_id": { "type": "string", "minLength": 1 },
+              "diameter": { "type": "number", "exclusiveMinimum": 0 },
+              "through": { "type": "boolean" },
+              "depth": { "type": "number", "exclusiveMinimum": 0 },
+              "thread": { "type": "string", "minLength": 1 },
+              "thread_nominal": { "type": "number", "exclusiveMinimum": 0 },
+              "thread_depth": { "type": "number", "exclusiveMinimum": 0 },
+              "counterbore_diameter": { "type": "number", "exclusiveMinimum": 0 },
+              "counterbore_depth": { "type": "number", "exclusiveMinimum": 0 },
+              "countersink_diameter": { "type": "number", "exclusiveMinimum": 0 },
+              "countersink_angle": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          },
           "counterbore_diameter_mm": { "type": ["number", "null"] },
           "counterbore_depth_mm": { "type": ["number", "null"] },
           "depth_mm": { "type": ["number", "null"] },

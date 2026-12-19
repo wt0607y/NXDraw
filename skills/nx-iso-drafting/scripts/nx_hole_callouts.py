@@ -72,12 +72,22 @@ def package_values(package):
     return result
 
 
-def check_target(item, values):
+def check_target(item, values, feature=None, package=None):
     if item["dim_type"] == "Thread":
         require("thread" in values, "Thread callout was assigned to a non-threaded Hole Package")
         near(values["thread_nominal"], item["nominal"], "metric thread nominal")
     else:
         near(values["diameter"], item["nominal"], "Hole Package pilot diameter")
+    extracted = (feature or {}).get("native_hole", {})
+    for key, expected in extracted.items():
+        if key == "feature_journal_id":
+            require(package is not None and str(package.JournalIdentifier) == expected,
+                    "Hole callout was associated with a different native Hole Package")
+        elif isinstance(expected, (str, bool)):
+            require(values.get(key) == expected, "Hole Package {} differs from extraction".format(key))
+        else:
+            require(key in values, "Extracted Hole Package field is unavailable: " + key)
+            near(values[key], expected, "Hole Package {} from extraction".format(key))
 
 
 def supplementary_text(values, thread_class=None):

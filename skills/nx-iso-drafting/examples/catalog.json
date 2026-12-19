@@ -103,7 +103,7 @@
       "view_strategy": "装配端面视图(序号球标 1~5 + 安装外径) + 全剖装配视图(Ø62 H7/k6 配合关系 + 总高)",
       "datum_strategy": "整机安装底面作装配基准 A，检验输出法兰跳动与回程间隙",
       "key_takeaways": [
-        "装配图模板 A3_ASM_58 采用 Entire Part 引用集，包含球标、明细栏、装配配合代号与拧紧力矩要求"
+        "装配图模板 A3_ASM_58 引用主装配的 MODEL 引用集，包含球标、明细栏、装配配合代号与拧紧力矩要求"
       ],
       "legacy_to_iso_upgrades": [],
       "context_path": "examples/07_reducer_subassembly/input_context.json",

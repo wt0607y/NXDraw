@@ -95,9 +95,10 @@ def projected_view_size_mm(bbox_xyz: List[float], proj_dir: List[float]) -> Tupl
         return (by, bz)
     if dy >= dx and dy >= dz and (dx + dz) < 1e-3:
         return (bx, bz)
-    # Isometric or oblique fallback
+    # The viewing direction alone does not specify roll. The model-box
+    # diagonal bounds either paper axis for any saved oblique orientation.
     diag = math.sqrt(bx * bx + by * by + bz * bz)
-    return (diag * 0.78, diag * 0.78)
+    return (diag, diag)
 
 
 def parts_list_zone(plan, profile):

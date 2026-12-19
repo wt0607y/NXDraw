@@ -76,7 +76,7 @@ EXTERNAL_GEOM_TYPES = set(["Shaft", "Boss", "Spigot_Male", "ExternalCylinder", "
 REDLINE_NO_M_ROLES = set([
     "Bearing_Bore", "Bearing_Shaft", "Dowel_Press", "Press_Dowel",
     "Gear_Center", "Reducer_Mesh", "Spline", "Face_Gear",
-    "Dynamic_Seal", "Oil_Seal"
+    "Dynamic_Seal", "Oil_Seal", "Seal_Surface"
 ])
 ENVELOPE_REQUIRED_ROLES = set([
     "Bearing_Bore", "Bearing_Shaft", "Dowel_Press", "Press_Dowel", "Precision_Spigot"
@@ -632,7 +632,8 @@ class PlanValidator(object):
     def _check_feature_coverage(self):
         dims = self.plan["dimensions"]
         for fid, feat in self.features_by_id.items():
-            types = set(d["dim_type"] for d in dims if d["feat_id"] == fid and not d["is_ted"] and not d["is_reference"])
+            effective = [d for d in dims if d["feat_id"] == fid and not d["is_ted"] and not d["is_reference"]]
+            types = {d["dim_type"] for d in effective}
             if feat["type"] == "OverallEnvelope":
                 sizes = [d["nominal"] for d in dims if d["feat_id"] == fid and
                          (d["dim_type"] == "OverallEnvelope" or d.get("is_envelope"))]
@@ -668,10 +669,25 @@ class PlanValidator(object):
                 # A component's own machining callouts belong on its part drawing.
                 # Actual assembly constraints and mating interfaces remain subject to the coverage gate.
                 continue
+            native = feat.get("native_hole") or {}
+            if feat["type"] == "CylindricalFace" and (feat.get("cylindrical_span_deg") or 360.0) < 359.99 and not native:
+                if not any(g["feat_id"] == fid and g["symbol"] in PROFILE_SYMBOLS for g in self.plan["gdt_frames"]):
+                    self.add_error("MISSING_FUNCTIONAL_PROFILE", fid, "Functional partial cylinder needs a profile control.",
+                                   "Control the actual trimmed surface with a related profile frame.")
+                continue
             if not types.intersection(("Diameter", "Thread")):
                 self.add_error("MISSING_FUNCTIONAL_DIAMETER", fid, "Functional cylindrical feature is unsized.", "Specify its diameter or thread.")
             if (feat.get("counterbore_depth_mm") or (feat.get("is_through") is not True and feat.get("depth_mm"))) and "Depth" not in types:
-                self.add_error("MISSING_FUNCTIONAL_DEPTH", fid, "Blind, stepped, or unverified hole lacks depth.", "Dimension its depth or establish that it is through.")
+                callout = any(d["dim_type"] == "Thread" or (d["dim_type"] == "Diameter" and d.get("use_hole_callout"))
+                              for d in effective)
+                through = native.get("through") is True and feat.get("is_through") is not False
+                pilot_extent = through or (native.get("depth") or 0.0) > 0.0
+                counterbore_depth = feat.get("counterbore_depth_mm")
+                matches_counterbore = (not counterbore_depth or
+                                       abs((native.get("counterbore_depth") or 0.0) - counterbore_depth) <= 1.0e-4)
+                if not (callout and native.get("feature_journal_id") and pilot_extent and matches_counterbore):
+                    self.add_error("MISSING_FUNCTIONAL_DEPTH", fid, "Blind, stepped, or unverified hole lacks depth.",
+                                   "Dimension its depth or use a native Hole Package callout with a verified extent.")
 
     def _is_short_cylindrical_datum(self, feat: Optional[Dict[str, Any]]) -> bool:
         if not feat:

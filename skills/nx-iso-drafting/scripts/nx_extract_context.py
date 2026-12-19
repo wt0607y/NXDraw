@@ -22,7 +22,7 @@ import traceback
 from typing import Any, Dict, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from extract_geometry import (axis_distance, cylinder_interval, dot, hole_wall_evidence, mark_wall_unknown,
+from extract_geometry import (axis_distance, cylinder_angular_span, cylinder_interval, dot, hole_wall_evidence, mark_wall_unknown,
                               measure_area_mm2, minus, part_units, rectangular_grid, scaled, source_face,
                               trimmed_planar_overlap, uf_method)
 from nx_geom_map import stable_instance_chain
@@ -33,7 +33,8 @@ MATING_PART_ROLE_RULES = [
     (["bearing", "6810", "6808", "6708", "6806", "6000", "6200", "71800", "轴承"], "Bearing_Bore"),
     (["dowel", "pin", "销", "gb119", "iso2338", "iso8734"], "Dowel_Press"),
     (["screw", "bolt", "gb70", "gb-t 70", "din7984", "din912", "iso4762", "螺钉", "螺栓", "螺丝"], "Bolt_Clearance"),
-    (["seal", "oring", "o-ring", "o型", "油封", "密封"], "Dynamic_Seal"),
+    (["dynamic seal", "shaft seal", "动密封", "油封"], "Dynamic_Seal"),
+    (["seal", "oring", "o-ring", "o型", "密封"], "Seal_Surface"),
     (["gear", "harmonic", "reducer", "spline", "齿轮", "谐波", "减速", "花键"], "Reducer_Mesh"),
     (["actuator", "motor", "joint", "housing", "frame", "箱体", "电源板", "算控", "电池", "电机", "关节", "壳体", "机架", "传感器", "雷达"], "Main_Mounting_Face")
 ]
@@ -41,7 +42,8 @@ MATING_PART_ROLE_RULES = [
 FEATURE_NAME_HINTS = [
     (["轴承", "bearing"], "Bearing_Bore"),
     (["定位销", "销孔", "dowel", "pin"], "Dowel_Press"),
-    (["密封", "油封", "seal", "oring"], "Dynamic_Seal"),
+    (["dynamic seal", "shaft seal", "动密封", "油封"], "Dynamic_Seal"),
+    (["密封", "seal", "oring"], "Seal_Surface"),
     (["止口", "spigot", "pilot"], "Spigot_Clearance"),
     (["基准", "安装面", "贴合面", "mounting", "datum"], "Main_Mounting_Face"),
     (["螺纹", "攻丝", "tap", "thread", "symbolic_thread"], "Threaded_Hole"),
@@ -182,8 +184,11 @@ def extract_expressions(proto_part: Any) -> List[Dict[str, Any]]:
     return exprs
 
 
-def map_faces_to_feature_semantics(proto_part: Any) -> Dict[int, Dict[str, Any]]:
+def map_faces_to_feature_semantics(proto_part: Any, warnings: List[str]) -> Dict[int, Dict[str, Any]]:
     """Map face tags to native NX feature types (SYMBOLIC_THREAD, CSUNK_HOLE, HOLE PACKAGE, etc.)."""
+    import NXOpen.Features
+    from nx_hole_callouts import package_values
+
     face_sem = {}  # type: Dict[int, Dict[str, Any]]
     try:
         for feat in proto_part.Features:
@@ -209,6 +214,13 @@ def map_faces_to_feature_semantics(proto_part: Any) -> Dict[int, Dict[str, Any]]
                 except Exception:
                     pass
                 faces = linked
+            native_hole = None
+            if faces and isinstance(feat, NXOpen.Features.HolePackage):
+                try:
+                    native_hole = package_values(feat)
+                    native_hole["feature_journal_id"] = str(feat.JournalIdentifier)
+                except Exception as exc:
+                    warnings.append("Cannot read Hole Package {}: {}".format(feat.JournalIdentifier, exc))
             for face in faces:
                 rec = face_sem.setdefault(face.Tag, {"feature_types": [], "feature_name": label, "hole_kind": None})
                 if ftype and ftype not in rec["feature_types"]:
@@ -220,6 +232,8 @@ def map_faces_to_feature_semantics(proto_part: Any) -> Dict[int, Dict[str, Any]]
                 thread = re.search(r"(?i)\bM\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\b", fname)
                 if thread:
                     rec["thread_spec"] = "M{}x{}".format(thread.group(1), thread.group(2))
+                if native_hole is not None:
+                    rec.setdefault("hole_packages", []).append(native_hole)
                 if "SYMBOLIC_THREAD" in ft_up or "THREAD" in ft_up:
                     rec["hole_kind"] = "Threaded_Hole"
                 elif "CSUNK" in ft_up:
@@ -228,8 +242,8 @@ def map_faces_to_feature_semantics(proto_part: Any) -> Dict[int, Dict[str, Any]]
                 elif "CBORE" in ft_up:
                     if rec["hole_kind"] != "Threaded_Hole":
                         rec["hole_kind"] = "Counterbore"
-    except Exception:
-        pass
+    except Exception as exc:
+        warnings.append("Cannot read feature semantics on {}: {}".format(proto_part.FullPath, exc))
     return face_sem
 
 
@@ -260,7 +274,9 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
         # holes on unrelated bodies. Preserve identity until the pattern is proved.
         depth = f.get("depth_mm")
         spec = f.get("thread_spec")
-        if depth is None or (hkind == "Threaded_Hole" and not spec):
+        native_hole = f.get("native_hole")
+        if (depth is None or (hkind == "Threaded_Hole" and not spec)
+                or (not native_hole and (f.get("cylindrical_span_deg", 360.0) or 0.0) < 359.99)):
             others.append(f)
             continue
         ax = f["axis"]
@@ -270,6 +286,7 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
             round(depth, 3),
             hkind,
             spec,
+            native_hole.get("feature_journal_id") if native_hole else None,
             f.get("is_through"),
             f.get("coordinate_space"),
             f.get("_body_identity"),
@@ -457,6 +474,8 @@ def cluster_hole_patterns(raw_features: List[Dict[str, Any]], part_bbox: List[fl
         }
         if members[0].get("coordinate_space"):
             pat["coordinate_space"] = members[0]["coordinate_space"]
+        if members[0].get("native_hole"):
+            pat["native_hole"] = members[0]["native_hole"]
         merged.append(pat)
 
     # Remove internal helper key on single features too
@@ -804,6 +823,10 @@ def inspect_occurrence_mates(uf, target, path, rows, instances, assembly_scale, 
                         role = infer_role_from_part_name(
                             comp.DisplayName, f["type"], f.get("is_internal"), f.get("_hole_kind")
                         )
+                        if role == "Spigot_Clearance" and d[0] == 16:
+                            if ((f.get("cylindrical_span_deg") or 0.0) < 359.99
+                                    or cylinder_angular_span(uf, peer.Tag) < 359.99):
+                                role = "General_Mating"
                         if any(
                             m.get("occurrence_path") == other_path and m["role"] == role
                             for m in f["mating_constraints"]
@@ -892,7 +915,7 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
             for i in range(3):
                 bounds[i] = min(bounds[i], bb[i])
                 bounds[i + 3] = max(bounds[i + 3], bb[i + 3])
-            semantics = map_faces_to_feature_semantics(owner)
+            semantics = map_faces_to_feature_semantics(owner, warnings)
             rows = []
             for pf in proto_faces:
                 face = occ.FindOccurrence(pf) if occ is not None else pf
@@ -951,6 +974,11 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
                 elif kind == 16:
                     start = scaled(point, factor)
                     try:
+                        angular_span = cylinder_angular_span(uf, pf.Tag)
+                    except Exception as exc:
+                        angular_span = None
+                        warnings.append("Cannot measure cylinder angular span {}: {}".format(ref, exc))
+                    try:
                         ends = cylinder_interval(uf, face.Tag, vector, fbox, factor)
                     except Exception as exc:
                         ends = None
@@ -961,12 +989,25 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
                         type="CylindricalFace",
                         is_internal=int(sense) == -1,
                         diameter_mm=float(radius) * 2 * factor,
+                        cylindrical_span_deg=angular_span,
                         depth_mm=ends[1] - ends[0] if ends else None,
                         axis_interval_mm=ends,
                         axis=vector,
                         axis_point_mm=start,
                         centroid_mm=center,
                     )
+                    native = [pkg for pkg in sem.get("hole_packages", [])
+                              if f["is_internal"] and abs(pkg["diameter"] - f["diameter_mm"]) <= 1.0e-4]
+                    if len(native) == 1:
+                        f["native_hole"] = native[0]
+                        if "counterbore_depth" in native[0]:
+                            f["counterbore_depth_mm"] = native[0]["counterbore_depth"]
+                            f["counterbore_diameter_mm"] = native[0]["counterbore_diameter"]
+                        if native[0].get("thread"):
+                            f["thread_spec"] = native[0]["thread"].replace("×", "x")
+                            f["_hole_kind"] = "Threaded_Hole"
+                    elif native:
+                        warnings.append("Multiple native Hole Packages match the cylinder {}".format(ref))
                 elif kind == 17:
                     f.update(
                         type="ConicalFace",
@@ -996,7 +1037,7 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
                     "Countersunk_Hole": "Countersunk_Hole",
                     "Counterbore": "Counterbore",
                     "Threaded_Hole": "Threaded_Hole",
-                }.get(sem.get("hole_kind"))
+                }.get(f.get("_hole_kind"))
                 if not role and f["feature_name"]:
                     role = next(
                         (
@@ -1030,6 +1071,8 @@ def extract_part_context_from_nx(job: Dict[str, Any]) -> Dict[str, Any]:
             for row in rows:
                 f = row.get("feature")
                 if not f or f["type"] != "CylindricalFace" or not f.get("is_internal"):
+                    continue
+                if not f.get("native_hole") and (f.get("cylindrical_span_deg") or 0.0) < 359.99:
                     continue
                 try:
                     f["is_through"] = detect_through(uf, row, rows, bb, factor)

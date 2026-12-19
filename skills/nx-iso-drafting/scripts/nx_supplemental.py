@@ -37,7 +37,7 @@ def _balloon_component(parts, item):
     return candidates[0]
 
 
-def _active_parts_list(part, uf, sheet):
+def _parts_list_sections(uf, sheet):
     import NXOpen
 
     owner = NXOpen.TaggedObjectManager.GetTaggedObject(uf.Draw.AskViewOfDrawing(sheet.Tag))
@@ -48,15 +48,40 @@ def _active_parts_list(part, uf, sheet):
             dependent, view_name = uf.View.AskViewDependentStatus(section)
             if dependent and view_name == owner.Name:
                 matches.append((tag,section))
-    require(len(matches) == 1,"The 58 assembly sheet must own one native parts-list section")
-    return matches[0]
+    return matches
+
+
+def check_parts_list_scope(part, enabled, remove_extra=False):
+    import NXOpen.UF
+
+    uf = NXOpen.UF.UFSession.GetUFSession()
+    sheets = list(part.DrawingSheets)
+    current = part.DrawingSheets.CurrentDrawingSheet
+    try:
+        for index, sheet in enumerate(sheets):
+            matches = _parts_list_sections(uf, sheet)
+            expected = int(enabled and index == 0)
+            if remove_extra and not expected and matches:
+                sheet.Open()
+                for table, section in matches:
+                    require(uf.Tabnot.AskNmSections(table) == 1,
+                            "An extra parts-list section shares a native table with another sheet")
+                    uf.Obj.DeleteObject(table)
+                matches = _parts_list_sections(uf, sheet)
+            require(len(matches) == expected,
+                    "Sheet {} must own {} native parts-list sections, found {}".format(
+                        sheet.Name, expected, len(matches)))
+    finally:
+        current.Open()
 
 
 def _read_table(part, uf, sheet, plan, profile, configure=False):
     from layout_and_scale import Rect2D
     from nx_title import _value, _values
 
-    table, section = _active_parts_list(part,uf,sheet)
+    matches = _parts_list_sections(uf, sheet)
+    require(len(matches) == 1, "The 58 assembly sheet must own one native parts-list section")
+    table, section = matches[0]
     if configure:
         uf.Plist.Update(table)
     members = _master_leaves(part)
@@ -80,8 +105,12 @@ def _read_table(part, uf, sheet, plan, profile, configure=False):
         source = _values(selected.Prototype)
         actual = next((row for row in records if row["item_no"] == str(item["item_no"])), None)
         part_no = _value("DB_PART_NO",source)
-        require(actual and part_no and actual["part_no"] == part_no[1],
-                "Parts-list item {} does not identify the selected component".format(item["item_no"]))
+        required_no = part_no[1] if part_no else None
+        observed_no = actual["part_no"] if actual else None
+        require(required_no and observed_no == required_no,
+                "Parts-list item {} references {!r}; {} requires {!r}. Native rows: {}".format(
+                    item["item_no"], observed_no, item["component_name"], required_no,
+                    [(row["item_no"], row["part_no"]) for row in records]))
         for key in ("part_no","material","quantity"):
             value = item.get(key)
             require(value is None or str(value) == actual[key],"Parts-list {} differs for item {}".format(key,item["item_no"]))

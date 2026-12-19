@@ -81,8 +81,7 @@ def main():
             plan = read_json(job['plan_path'])
             context = read_json(job['context_path'])
             previous = read_json(job['report_path'])
-            r.update(baseline=check_master(part,job['master_part_path'],
-                                          allow_entire_part=plan.get('template_kind')=='A3_ASM_58'))
+            r.update(baseline=check_master(part,job['master_part_path']))
             views = reconcile_views(part,plan,context,plan['sheet_layout'],r)
             if stage == 'raw_negative':
                 # Create an intentionally invalid, unsaved construction as a gate test.

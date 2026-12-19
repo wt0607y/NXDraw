@@ -33,8 +33,13 @@ function Invoke-ProbeJournal($nx,$journal,$folder,$name,$job) {
     $mutex=New-Object Threading.Mutex($false,'Global\NXDraw-Batch')
     $owned=$false
     try {
-        try {$owned=$mutex.WaitOne(0)} catch [Threading.AbandonedMutexException] {$owned=$true}
-        if (!$owned -or (Get-Process run_journal -ErrorAction SilentlyContinue)) {throw 'NX batch runner is busy'}
+        try {$owned=$mutex.WaitOne(55000)} catch [Threading.AbandonedMutexException] {$owned=$true}
+        if (!$owned) {throw 'NX batch mutex is busy'}
+        $deadline=[DateTime]::UtcNow.AddSeconds(55)
+        while (Get-Process -Name run_journal -ErrorAction SilentlyContinue) {
+            if ([DateTime]::UtcNow -ge $deadline) {throw 'Existing NX run_journal.exe did not exit'}
+            Start-Sleep -Milliseconds 400
+        }
         $psi=New-Object Diagnostics.ProcessStartInfo
         $psi.FileName=$nx.run_journal
         $psi.Arguments='"'+(Join-Path $fixtures $journal)+'"'

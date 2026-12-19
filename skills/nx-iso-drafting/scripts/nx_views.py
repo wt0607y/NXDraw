@@ -48,13 +48,15 @@ def close_part(part):
     part.Close(NXOpen.BasePart.CloseWholeTree.TrueValue, NXOpen.BasePart.CloseModified.CloseModified, None)
 
 
-def check_master(part, path, allow_entire_part=False):
-    children = part.ComponentAssembly.RootComponent.GetChildren()
-    matches = [c for c in children if c.Prototype and same_file(c.Prototype.FullPath, path)]
-    allowed = ("MODEL", "ENTIRE PART") if allow_entire_part else ("MODEL",)
-    if len(matches) != 1 or matches[0].ReferenceSet.upper() not in allowed:
-        raise RuntimeError("Reopened drawing does not reference the specified master using " + "/".join(allowed))
-    return {"path": matches[0].Prototype.FullPath, "reference_set": matches[0].ReferenceSet}
+def check_master(part, path):
+    children = list(part.ComponentAssembly.RootComponent.GetChildren())
+    if len(children) != 1:
+        raise RuntimeError("The drawing must contain exactly one master component")
+    master = children[0]
+    if (not master.Prototype or not same_file(master.Prototype.FullPath, path) or
+            master.ReferenceSet.upper() != "MODEL"):
+        raise RuntimeError("The drawing must reference the specified master using its MODEL reference set")
+    return {"path": master.Prototype.FullPath, "reference_set": master.ReferenceSet}
 
 
 def create_drawing(session, job, plan, title_reader):
@@ -79,16 +81,14 @@ def create_drawing(session, job, plan, title_reader):
     orientation = NXOpen.Matrix3x3()
     orientation.Xx = orientation.Yy = orientation.Zz = 1.0
     master = job["master_part_path"]
-    is_asm = plan.get("template_kind") == "A3_ASM_58"
-    ref_set = "Entire Part" if is_asm else "MODEL"
-    comp, load = part.ComponentAssembly.AddComponent(master, ref_set, os.path.splitext(os.path.basename(master))[0],
+    comp, load = part.ComponentAssembly.AddComponent(master, "MODEL", os.path.splitext(os.path.basename(master))[0],
                          NXOpen.Point3d(0.0, 0.0, 0.0), orientation, -1)
     try:
         if load.NumberUnloadedParts:
-            raise RuntimeError("Unloaded {} component".format(ref_set))
+            raise RuntimeError("Could not load the master component using its MODEL reference set")
     finally:
         load.Dispose()
-    check_master(part, master, allow_entire_part=is_asm)
+    check_master(part, master)
     sheets = list(part.DrawingSheets)
     if not sheets:
         raise ValueError("The 58 A3 template has no drawing sheet")
@@ -157,8 +157,21 @@ def _base(part, component, spec, xy, scale):
 
 
 def _clean(style):
-    style.ViewStyleHiddenLines.HiddenLine = False
+    import NXOpen.Preferences
+
+    hidden = style.ViewStyleHiddenLines
+    # HiddenLine enables hidden-line removal. With removal off NX plots the
+    # wireframe, including all occluded edges, in the visible line style.
+    hidden.HiddenLine = True
+    hidden.Font = NXOpen.Preferences.Font.Invisible
+    hidden.SelfHidden = True
+    hidden.EdgesHiddenByEdges = True
     style.ViewStyleSmoothEdges.SmoothEdge = False
+    visible = getattr(style, "ViewStyleVisibleLines", None)
+    width = getattr(NXOpen.Preferences.Width, "Three", None)
+    if visible is None or not hasattr(visible, "VisibleWidth") or width is None:
+        raise RuntimeError("NX cannot set the 0.25 mm visible drawing-line width")
+    visible.VisibleWidth = width
 
 
 def _parent(builder, view):

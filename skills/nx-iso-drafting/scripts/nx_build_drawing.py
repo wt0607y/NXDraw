@@ -55,7 +55,7 @@ def missing_items(plan, report):
 
 
 def observed_sides(text, view):
-    """Which sides of the planned outline contain the reopened text centre?"""
+    """Which sides of the measured outline contain the reopened text centre?"""
     x = (text["xmin"] + text["xmax"]) / 2.0
     y = (text["ymin"] + text["ymax"]) / 2.0
     comparisons = (("Left", x < view["xmin"]), ("Right", x > view["xmax"]),
@@ -115,13 +115,21 @@ def run_build(job, report):
     from nx_notes import place_notes, reconcile_notes
     from nx_title import bind_title, title_cells, check_title
     from nx_sheets import create_sheets, sheet_plans, check_sheet_membership
-    from nx_supplemental import build_sheet_supplemental, reconcile_supplemental, supplemental_ids
+    from nx_supplemental import build_sheet_supplemental, check_parts_list_scope, reconcile_supplemental, supplemental_ids
+
+    def checkpoint(step):
+        report["step"] = step
+        print("NXDraw Build stage: " + step, flush=True)
 
     session = NXOpen.Session.GetSession()
-    report["step"] = "master_model"
+    checkpoint("master_model")
     part, component, template_cells = create_drawing(session, staged, plan, title_cells)
     part.SetUserAttribute("NXDRAW_RUN_ID", -1, run_id, NXOpen.Update.Option.Now)
     sheets = dict(create_sheets(part, plan, job["template_file"]))
+    assembly_drawing = plan["template_kind"] == "A3_ASM_58"
+    has_parts_list = bool((plan.get("parts_list") or {}).get("enabled"))
+    if assembly_drawing:
+        check_parts_list_scope(part, has_parts_list, remove_extra=True)
     template_cells = template_cells * len(sheets)
     bind_title(part, component, template_cells, context)
     from nx_annotations import _records
@@ -131,7 +139,7 @@ def run_build(job, report):
     page_views = {}
     for sid, subplan, placement in pages:
         sheets[sid].Open()
-        report["step"] = "create_views"
+        checkpoint("create_views")
         views = create_views(session, part, component, subplan, context, placement, report, existing_views=all_views)
         all_views.update(views)
         page_views[sid] = views
@@ -140,34 +148,37 @@ def run_build(job, report):
     report["_pre_annotation_curves"] = curve_inventory(part)
     for index, (sid, subplan, placement) in enumerate(pages):
         sheets[sid].Open()
-        report["step"] = "annotations"
+        checkpoint("annotations")
         if index == 0:
             place_notes(part, plan, profile)
         patches = [patch_map[ident] for _, ident, _ in _records(subplan) if ident in patch_map]
         build_annotations(part, page_views[sid], subplan, context, placement, profile, patches, report,
                           verify_immediately=False)
+        checkpoint("supplemental_annotations")
         list_plan = plan if index == 0 and (plan.get("parts_list") or {}).get("enabled") else None
         build_sheet_supplemental(part,page_views[sid],plan,context,placement,profile,report,list_plan,patches)
+    checkpoint("save")
     update(session, "Update drawing before saving")
     save_part(part)
+    checkpoint("close_before_reopen")
     close_part(part)
     if any(job_files.same_file(loaded.FullPath, staged["output_dwg_path"])
            for loaded in session.Parts if loaded.FullPath):
         raise ValueError("The saved drawing is still loaded before the reopen check")
-    report["step"] = "reopen"
+    checkpoint("reopen")
     part = open_part(session, staged["output_dwg_path"])
     try:
         report["part_run_id"] = part.GetStringUserAttribute("NXDRAW_RUN_ID", -1)
         if report["part_run_id"] != run_id:
             raise ValueError("Reopened PRT belongs to a different build")
-        report["master_model"] = check_master(
-            part, job["master_part_path"],
-            allow_entire_part=(plan.get("template_kind") == "A3_ASM_58" or bool(context.get("is_assembly_drawing")))
-        )
+        report["master_model"] = check_master(part, job["master_part_path"])
         views = reconcile_views(part, plan, context, layout, report)
         report["sheet_membership"] = check_sheet_membership(part, plan, views)
+        if assembly_drawing:
+            check_parts_list_scope(part, has_parts_list)
+        checkpoint("reconcile_annotations")
         supplemental = reconcile_supplemental(part,plan,views,context,report,profile)
-        items = reconcile_annotations(part, views, plan, context, report, supplemental)
+        items = reconcile_annotations(part, views, plan, context, report, supplemental, profile)
         expected = {ident for _, ident, _ in _records(plan)}.union(supplemental_ids(plan))
         verified = {ident for ident, row in items.items() if row.get("status") == "verified"}
         if not expected or verified != expected:
@@ -180,7 +191,7 @@ def run_build(job, report):
         for edit in report["layout_patches"]:
             item = items[edit["target_id"]]
             box = item["text_bbox_mm"]
-            outline = layout["view_placements"][item["view_id"]]["view_bbox_mm"]
+            outline = report["view_bounds_readback_mm"][item["view_id"]]
             sides = observed_sides(box, outline)
             if edit["action"] == "FLIP_QUADRANT":
                 desired = edit["new_quadrant"]
@@ -192,9 +203,10 @@ def run_build(job, report):
         report["title_block"] = check_title(part, template_cells, context, plan)
         if report["errors"] or report["pending_review"] or report["missing_items"]:
             raise ValueError("Reopened PRT did not pass reconciliation")
-        report["step"] = "export"
+        checkpoint("export")
         report["sheets"] = export_pdf(part, staged["output_pdf_path"])
     finally:
+        print("NXDraw Build: closing reopened drawing", flush=True)
         close_part(part)
     for key, expected in hashes.items():
         if job_files.sha256(job[key]) != expected:
