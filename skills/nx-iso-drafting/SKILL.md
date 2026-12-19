@@ -30,6 +30,11 @@ description: >-
 4. **最新 ISO GPS 与 `0Ⓜ` / `Ⓜ` 优先**：
    - 第一角画法（`ISO_FIRST_ANGLE`）、默认独立原则（`ISO 8015`）、最新通用未注公差（`ISO 22081:2021`，必须显式给出未注轮廓度与未注线性尺寸值，禁止编造 `ISO 22081-mK`）。
    - 间隙通孔/沉头孔/间隙止口**优先 `0Ⓜ`**（合并位置公差至尺寸带并校核 `MMVS` 与 `LMC` 残余壁厚）；轴承室/压装销/啮合中心距/动密封等红线特征**绝对禁用 `0Ⓜ`/`Ⓜ`**。
+5. **原生 NX 对象与 `chinesef_fs` + `kanji` 字体四条红线（严禁手画假箭头/混用 TrueType 字体）**：
+   - **字体与字高统一**：全图强制遵循 `58图纸` 单线矢量字库规范——**中文用 `chinesef_fs`，英文/数字/字符用 `kanji`**，标准字高统一 `3.5 mm`（线宽 `0.25 mm`），**严禁**注入 `Microsoft YaHei` / `微软雅黑` / `SimHei` / `Arial` 等粗黑 Windows TrueType 字体，**严禁**私自修改 `58图纸` 模板文件。
+   - **倒角必须用原生倒角命令**：倒角标注必须调用 `part.Dimensions.CreateChamferDimensionBuilder`（`dim_type: "Chamfer"`，生成关联 `C0.3` / `0.3×45°`），**严禁**用文本注释冒充倒角尺寸。
+   - **引线注释、基准三角、公差框箭头必须全原生**：带指引线的局部注释必须使用 `CreateDraftingNoteBuilder` 自带 `Leader.Leaders.Append(leader)`（`FilledArrow`，对应 `local_notes[]`）；基准符号必须用 `CreateDraftingDatumFeatureSymbolBuilder`（`FilledDatum` 实心三角）；公差框必须用 `CreateDraftingFeatureControlFrameBuilder`（`FilledArrow`）。**绝对禁止**调用 `part.Curves.CreateLine` 手画折线、多根细线凑假箭头或扇形线填充假基准三角！
+   - **孔与螺纹必须用原生孔标注约定**：三维由 `HOLE PACKAGE` 创建的螺纹孔、沉头孔、埋头孔、通孔，二维必须调用 `CreateHoleCalloutDimensionBuilder`（`HoleCallout` 原生孔标注）或单箭头孔径 `CreateRadialDimensionBuilder(IsHoleStyle=True)` + 标准符号（`×`、`Ø`、`⌴`、`↧`、双行极限公差），**严禁**用散装汉字“通 沉 深”加手画直线冒充孔标注。
 
 ## 四阶段强制闭环工作流
 

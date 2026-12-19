@@ -21,13 +21,16 @@ def _nx():
 
 def _records(plan):
     for kind, field, key in (("dimension", "dimensions", "dim_id"), ("datum", "datums", "datum_label"),
-                             ("fcf", "gdt_frames", "gdt_id"), ("finish", "surface_finish", "sf_id")):
+                             ("fcf", "gdt_frames", "gdt_id"), ("finish", "surface_finish", "sf_id"),
+                             ("note", "local_notes", "note_id")):
         for item in plan.get(field, []):
             ident = item.get(key)
             if kind == "datum":
                 ident = "DATUM_" + ident
             if kind == "finish" and not ident:
                 ident = "SF_" + item["feat_id"]
+            if kind == "note" and not ident:
+                ident = "NOTE_" + item["feat_id"]
             yield kind, ident, item
 
 
@@ -334,6 +337,21 @@ def _apply_extension_gaps(builder, row):
     arrows.FirstPosToExtensionLineDistance, arrows.SecondPosToExtensionLineDistance = row["extension_gaps"]
 
 
+def _chamfer_operands(geo, curves, extra):
+    """Select an angled projected chamfer edge and an adjoining orthogonal reference edge."""
+    angled = [c for c in curves if c["type"] == "line"
+              and abs(c["start"][0] - c["end"][0]) > 0.05
+              and abs(c["start"][1] - c["end"][1]) > 0.05]
+    require(angled, "Chamfer dimension requires a visible angled chamfer edge in the target view")
+    chamfer_line = max(angled, key=lambda c: norm(c["start"], c["end"]))
+    pool = list(extra or []) + [c for c in geo.curves if c["type"] == "line" and c["obj"].Tag != chamfer_line["obj"].Tag]
+    ortho = [c for c in pool if (abs(c["start"][0] - c["end"][0]) <= 0.05 or abs(c["start"][1] - c["end"][1]) <= 0.05)]
+    require(ortho, "Chamfer dimension requires an adjoining reference edge")
+    endpoints = (chamfer_line["start"], chamfer_line["end"])
+    adj_line = min(ortho, key=lambda c: min(norm(p, q) for p in endpoints for q in (c["start"], c["end"])))
+    return chamfer_line, adj_line
+
+
 def _dimension(part, geo, item, feature, extra, xy, origin_feature=None, free_text=False, paper_layout=None,
                pitch_members=None, occupied_arcs=()):
     nx, ann, uf = _nx()
@@ -345,6 +363,8 @@ def _dimension(part, geo, item, feature, extra, xy, origin_feature=None, free_te
     circle = _radial_candidate(geo, item, feature, curves,xy)
     points = None
     angle = None
+    chamfer_pair = None
+    use_hole_callout = (dtype == "Thread" or bool(item.get("use_hole_callout"))) and circle is not None
     if dtype == "PCD":
         require(pitch_members, "PCD is missing its verified native pattern members")
         members = pitch_members
@@ -354,27 +374,43 @@ def _dimension(part, geo, item, feature, extra, xy, origin_feature=None, free_te
     if dtype == "Angle":
         angle,xy = _angle_operands(part,geo,item,curves,extra,feature,item["dim_id"],origin_feature,xy,occupied_arcs)
         factory = collection.CreateAngularDimensionBuilder
-    elif dtype == "Thread" and circle is not None:
+    elif dtype == "Chamfer":
+        chamfer_pair = _chamfer_operands(geo, curves, extra)
+        factory = collection.CreateChamferDimensionBuilder
+        circle = None
+    elif use_hole_callout:
         factory = collection.CreateHoleCalloutDimensionBuilder
     elif circle is not None:
         factory = collection.CreateRadialDimensionBuilder
     else:
         points = paper_layout["operands"] if paper_layout else _linear_operands(geo,item,feature,extra,curves,scale)
         factory = collection.CreateLinearDimensionBuilder
-    with editing(factory(ann.BaseAngularDimension.Null if angle is not None else ann.Dimension.Null)) as b:
+    null_arg = (ann.BaseAngularDimension.Null if angle is not None else
+                ann.ChamferDimension.Null if chamfer_pair is not None else ann.Dimension.Null)
+    with editing(factory(null_arg)) as b:
         if hasattr(b,"IsAutoplaced"):
             b.IsAutoplaced = False
         if paper_layout:
             _centered_dimension_style(b, ann, paper_layout["mode"], paper_layout["axis"])
             _apply_extension_gaps(b, paper_layout)
-        elif free_text and angle is None and circle is None:
+        elif free_text and angle is None and circle is None and chamfer_pair is None:
             b.Style.DimensionStyle.TextCentered = False
             b.Style.DimensionStyle.TextArrowPlacement = ann.TextPlacement.ManualArrowsIn
         if angle is not None:
             for select, (obj,pick) in zip((b.FirstAssociativity,b.SecondAssociativity),angle):
                 select.SetValue(obj,geo.view,nx.Point3d(*pick))
+        elif chamfer_pair is not None:
+            c_edge, r_edge = chamfer_pair
+            b.FirstAssociativity.SetValue(*_snap(c_edge, geo.view))
+            b.SecondAssociativity.SetValue(*_snap(r_edge, geo.view))
+            c_style = b.Style.DimensionStyle
+            if hasattr(c_style, "ChamferForm") and hasattr(ann, "ChamferForm"):
+                want_angle = item.get("chamfer_form") == "SizeAngle"
+                c_style.ChamferForm = ann.ChamferForm.SizeAngle if want_angle else ann.ChamferForm.Symbol
+            if hasattr(c_style, "ChamferSymbolPlacement") and hasattr(ann, "ChamferSymbolPlacement"):
+                c_style.ChamferSymbolPlacement = ann.ChamferSymbolPlacement.Before
         elif circle is not None:
-            if dtype == "Thread":
+            if use_hole_callout:
                 b.Type = ann.BaseHoleCalloutDimensionBuilder.HolecalloutType.Radial
                 b.Measurement.Method = measurement.HoleCallout
             else:
@@ -448,6 +484,7 @@ def _dimension(part, geo, item, feature, extra, xy, origin_feature=None, free_te
     else:
         limits_at_measurement(item,measured)
     supports = ([o for o,_ in angle] if angle is not None else
+                [c["obj"] for c in chamfer_pair] if chamfer_pair is not None else
                 [circle["obj"]] if circle is not None else [c["obj"] for c in points])
     return obj,sorted({item_id(o) or o.JournalIdentifier for o in supports}),circle
 
@@ -864,6 +901,9 @@ def _symbol_builder(part, kind, obj):
             obj if obj is not None else ann.DraftingDatum.Null)
     if kind == "fcf":
         return part.Annotations.CreateDraftingFeatureControlFrameBuilder(obj if obj is not None else ann.Gdt.Null)
+    if kind == "note":
+        return part.Annotations.CreateDraftingNoteBuilder(
+            obj if obj is not None else ann.SimpleDraftingAid.Null)
     return part.Annotations.DraftingSurfaceFinishSymbols.CreateDraftingSurfaceFinishBuilder(
         obj if obj is not None else ann.DraftingSurfaceFinish.Null)
 
@@ -1212,6 +1252,15 @@ def _symbol(part, geo, kind, item, feature, dimensions, objects, xy,curve=None, 
             b.Letter = item["datum_label"]
         elif kind == "fcf":
             _frame(b, part, item, True)
+        elif kind == "note":
+            from nx_notes import _encode, resolve_58_fonts
+            font, sym, latin = resolve_58_fonts(part)
+            b.Style.LetteringStyle.GeneralTextFont = font
+            b.Style.LetteringStyle.GeneralTextSize = 3.5
+            b.Style.LetteringStyle.GeneralTextAspectRatio = 1.0
+            b.Style.LetteringStyle.HorizontalTextJustification = ann.TextJustification.Left
+            raw_lines = item["text"] if isinstance(item["text"], list) else [str(item["text"])]
+            b.Text.TextBlock.SetText([_encode(str(s), font, sym, latin) for s in raw_lines])
         else:
             b.Finish = ann.DraftingSurfaceFinishBuilder.FinishType.ModifierMaterialRemovalRequired
             b.C = "Ra {}".format(float(item["ra_um"]))
@@ -1240,8 +1289,12 @@ def _symbol(part, geo, kind, item, feature, dimensions, objects, xy,curve=None, 
                                          else ann.LeaderData.LeaderType.PlainWithoutStub)
                 if kind == "datum":
                     leader.StubSize = 0.
-                else:
+                elif kind == "fcf":
                     _frame_leader_style(b,leader,ann,side,bool(item.get("all_around")))
+            elif kind == "note":
+                tip_x = geo.uf.View.MapModelToDrawing(geo.view.Tag, list(curve["pick"]))[0]
+                leader.StubSide = ann.LeaderSide.Right if tip_x > xy[0] else ann.LeaderSide.Left
+                leader.VerticalAttachment = ann.LeaderVerticalAttachment.Bottom
             b.Leader.Leaders.Append(leader)
         obj = native_commit(b)
     if is_dim:
@@ -1264,6 +1317,17 @@ def _dimension_read(obj, item):
                 "Native hole callout does not contain the specified thread designation")
         result["thread_text"] = text
         return result
+    if dtype == "Chamfer":
+        require("Chamfer" in type(obj).__name__, "Chamfer dimension must use native ChamferDimensionBuilder")
+        near(measured, item["nominal"], "native chamfer leg size")
+        result["chamfer_text"] = " ".join(obj.GetDimensionText()[0])
+        return result
+    if type(obj).__name__ == "HoleCalloutDimension":
+        text = " ".join(obj.GetDimensionText()[0])
+        require("{:g}".format(item["nominal"]) in text or abs(measured - float(item["nominal"])) <= 0.15,
+                "Native hole callout does not match planned hole size")
+        result["hole_callout_text"] = text
+        return result
     limits = limits_at_measurement(item,measured)
     if item.get("is_ted"):
         require(obj.ToleranceType == ann.ToleranceType.Basic, "Missing native TED")
@@ -1272,6 +1336,10 @@ def _dimension_read(obj, item):
             collection = obj.OwningPart.Dimensions
             if isinstance(obj,ann.BaseAngularDimension):
                 factory = collection.CreateAngularDimensionBuilder
+            elif "Chamfer" in type(obj).__name__:
+                factory = collection.CreateChamferDimensionBuilder
+            elif type(obj).__name__ == "HoleCalloutDimension":
+                factory = collection.CreateHoleCalloutDimensionBuilder
             elif type(obj).__name__ in ("DiameterDimension","HoleDimension","RadiusDimension"):
                 factory = collection.CreateRadialDimensionBuilder
             else:
@@ -1973,6 +2041,7 @@ def build_annotations(part, views, plan, context, layout, profile, patches, repo
     features = _features(context)
     planned = list(_records(plan))
     require(len(set(k for _,k,_ in planned)) == len(planned), "Duplicate planned annotation ID")
+    report.setdefault("_pre_annotation_curve_ids", sorted(c.JournalIdentifier for c in part.Curves))
     updated("Update projected geometry before creating annotations")
     geometry = {k:ViewGeometry(uf,v) for k,v in views.items()}
     pitch = pitch_circle_members(geometry,plan,features)
@@ -2093,7 +2162,7 @@ def build_annotations(part, views, plan, context, layout, profile, patches, repo
             if kind == "datum" and leader_curve is not None:
                 leader_curve,leader_tip,surface_attachment,preferred = _surface_datum_spot(
                     part,geo,candidates,objects,locate[vid],e.get("new_quadrant"))
-            elif kind == "fcf" and leader_curve is not None:
+            elif kind in ("fcf", "note") and leader_curve is not None:
                 anchor = tuple(uf.View.MapModelToDrawing(geo.view.Tag,list(leader_curve["pick"])))
                 leader_tip = anchor
                 if not e and not item.get("quadrant_hint"):
@@ -2113,7 +2182,7 @@ def build_annotations(part, views, plan, context, layout, profile, patches, repo
             if preferred == "Radial":
                 dx,dy = (anchor[i]-locate[vid].view_bbox.center[i] for i in (0,1))
                 preferred = ("Right" if dx>=0 else "Left") if abs(dx)>abs(dy) else ("Top" if dy>=0 else "Bottom")
-            width,height = {"dimension":(36.,10.),"fcf":(52.,10.),"datum":(13.,10.),"finish":(24.,11.)}[kind]
+            width,height = {"dimension":(36.,10.),"fcf":(52.,10.),"datum":(13.,10.),"finish":(24.,11.),"note":(46.,10.)}[kind]
             if kind=="fcf":
                 width,height = frame_sizes[ident]
             if kind=="dimension" and ident not in linear_layout and attached.get(ident):
@@ -2419,7 +2488,8 @@ def reconcile_annotations(part, views, plan, context, report):
     actual = {}
     collections = (("dimension",part.Dimensions),("datum",part.Annotations.Datums),
                    ("fcf",part.Annotations.Fcfs),("gdt",part.Gdts),
-                   ("finish",part.Annotations.DraftingSurfaceFinishSymbols))
+                   ("finish",part.Annotations.DraftingSurfaceFinishSymbols),
+                   ("note",part.Notes))
     for kind,collection in collections:
         for obj in collection:
             ident = item_id(obj)
@@ -2436,6 +2506,14 @@ def reconcile_annotations(part, views, plan, context, report):
         if kind == "fcf" and item.get("secondary_frame") is not None:
             expected_ids.add(ident + "__2")
     require(not set(actual).difference(expected_ids),"Unplanned native annotations")
+    if "_pre_annotation_curve_ids" in report:
+        pre_curves = set(report["_pre_annotation_curve_ids"])
+        for curve in part.Curves:
+            if curve.JournalIdentifier not in pre_curves:
+                cid = item_id(curve) or ""
+                require(cid.endswith("_R1") or cid.endswith("_R2"),
+                        "Illegal raw 2D curve detected (fake CreateLine leader/arrow/triangle forbidden): "
+                        + curve.JournalIdentifier)
     failures = []
     rows = report.setdefault("annotation_items",{})
     previous_boxes = {}
@@ -2455,7 +2533,7 @@ def reconcile_annotations(part, views, plan, context, report):
             if ident not in actual and rows.get(ident,{}).get("journal_identifier"):
                 obj = part.FindObject(rows[ident]["journal_identifier"])
                 known = {"fcf":ann.DraftingFcf,"datum":ann.DraftingDatum,"finish":ann.DraftingSurfaceFinish,
-                         "dimension":ann.Dimension}
+                         "dimension":ann.Dimension,"note":ann.SimpleDraftingAid}
                 require(isinstance(obj,known[kind]) and item_id(obj) == ident, "Object identity changed after reopening")
                 actual[ident] = (kind,obj)
             require(ident in actual and actual[ident][0] == kind,"Missing or incorrect native type")
@@ -2503,6 +2581,12 @@ def reconcile_annotations(part, views, plan, context, report):
                     elif kind == "datum":
                         require(b.Letter == temp["datum_label"],"Datum letter changed")
                         read = {"datum_label":b.Letter}
+                    elif kind == "note":
+                        from nx_notes import _plain
+                        expected_txt = " ".join(temp["text"] if isinstance(temp["text"], list) else [str(temp["text"])])
+                        actual_txt = _plain(" ".join(obj.GetText())).strip()
+                        require(_plain(expected_txt).strip() in actual_txt, "Native leader note text changed")
+                        read = {"note_text": actual_txt}
                     else:
                         require(b.C.startswith("Ra"),"Ra parameter missing")
                         near(float(b.C[2:].strip()),item["ra_um"],"surface roughness")

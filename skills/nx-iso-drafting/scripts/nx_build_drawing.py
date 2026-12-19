@@ -123,10 +123,12 @@ def run_build(job, report):
     bind_title(part, component, template_cells, context)
     from nx_annotations import _records
     report["layout_patches"] = list(patch_map.values())
+    all_views = {}
     for index, (sid, subplan, placement) in enumerate(sheet_plans(plan, layout)):
         sheets[sid].Open()
         report["step"] = "create_views"
-        views = create_views(session, part, component, subplan, context, placement, report)
+        views = create_views(session, part, component, subplan, context, placement, report, existing_views=all_views)
+        all_views.update(views)
         report["step"] = "annotations"
         if index == 0:
             place_notes(part, plan, profile)

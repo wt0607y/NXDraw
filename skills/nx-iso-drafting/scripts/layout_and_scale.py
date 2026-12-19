@@ -127,12 +127,106 @@ def try_layout_views_on_a3(
     if reserve_notes:
         obstacles.append(Rect2D(nz["xmin"], nz["ymin"], nz["xmax"], nz["ymax"]).inflated(3.0))
 
+    if not views:
+        raise ValueError("At least one view is required.")
+
+    def scaled_wh(view):
+        if view["type"] == "Detail":
+            if not view.get("local_scale") or not view.get("detail_radius_mm"):
+                raise ValueError("Detail requires local_scale and detail_radius_mm.")
+            diameter = 2.0 * float(view["detail_radius_mm"]) * parse_scale(view["local_scale"])[2]
+            return diameter, diameter
+        width, height = projected_view_size_mm(bbox_xyz, view["projection_direction"])
+        factor = parse_scale(view["local_scale"])[2] if view.get("local_scale") else scale_factor
+        return width * factor, height * factor
+
+    def _finish_result(placements_map):
+        total_geom_area = sum([
+            (p["view_bbox_mm"]["xmax"] - p["view_bbox_mm"]["xmin"])
+            * (p["view_bbox_mm"]["ymax"] - p["view_bbox_mm"]["ymin"])
+            for p in placements_map.values()
+        ])
+        usable_net_area = usable.width * usable.height - (tb["xmax"] - tb["xmin"]) * (tb["ymax"] - tb["ymin"])
+        fill_ratio = total_geom_area / max(usable_net_area, 1.0)
+        return {
+            "fill_ratio": round(fill_ratio, 3),
+            "view_placements": placements_map
+        }
+
     ann_pad = float(scales_cfg["view_annotation_margin_mm"])
     gap = float(scales_cfg["inter_view_gap_mm"])
     primary = [v for v in views if v["type"] not in ("Detail", "Isometric")]
-    if not primary:
-        raise ValueError("At least one primary orthographic view is required.")
     aux_views = [v for v in views if v not in primary]
+    if not primary:
+        n_aux = len(aux_views)
+        aux_dims = [scaled_wh(av) for av in aux_views]
+        col_order = []
+        ideal_cols = max(1, min(4, int(math.ceil(math.sqrt(float(n_aux) * 1.4)))))
+        for c in [ideal_cols, 3, 2, 4, 1, 5]:
+            if 1 <= c <= max(1, n_aux) and c not in col_order:
+                col_order.append(c)
+        for pad_aux in (max(14.0, ann_pad * 0.75), 12.0, 8.0):
+            for ncols in col_order:
+                rows = [list(range(i, min(i + ncols, n_aux))) for i in range(0, n_aux, ncols)]
+                col_w = [0.0] * ncols
+                row_h = [0.0] * len(rows)
+                for r_idx, r_items in enumerate(rows):
+                    for c_idx, v_idx in enumerate(r_items):
+                        w, h = aux_dims[v_idx]
+                        col_w[c_idx] = max(col_w[c_idx], w + 2.0 * pad_aux)
+                        row_h[r_idx] = max(row_h[r_idx], h + 2.0 * pad_aux)
+                grid_w = sum(col_w) + gap * max(0, ncols - 1)
+                grid_h = sum(row_h) + gap * max(0, len(rows) - 1)
+                if grid_w > usable.width + 1e-6 or grid_h > usable.height + 1e-6:
+                    continue
+                col_cx = []
+                cur_x = 0.0
+                for cw in col_w:
+                    col_cx.append(cur_x + cw / 2.0)
+                    cur_x += cw + gap
+                row_cy = []
+                cur_y = 0.0
+                for rh in row_h:
+                    row_cy.append(cur_y + rh / 2.0)
+                    cur_y += rh + gap
+                free_x = usable.width - grid_w
+                free_y = usable.height - grid_h
+                for ay in (0.92, 1.0, 0.75, 0.5, 0.0):
+                    for ax in (0.5, 0.0, 0.25, 0.75, 1.0):
+                        sx = usable.xmin + free_x * ax
+                        sy_top = usable.ymin + free_y * ay + grid_h
+                        placements = {}
+                        placed_boxes = []
+                        ok = True
+                        for r_idx, r_items in enumerate(rows):
+                            for c_idx, v_idx in enumerate(r_items):
+                                av = aux_views[v_idx]
+                                aw, ah = aux_dims[v_idx]
+                                cx = sx + col_cx[c_idx]
+                                cy = sy_top - row_cy[r_idx]
+                                geom_rect = Rect2D(cx - aw / 2.0, cy - ah / 2.0, cx + aw / 2.0, cy + ah / 2.0)
+                                outer_rect = geom_rect.inflated(pad_aux)
+                                if (outer_rect.xmin < usable.xmin - 1e-6
+                                        or outer_rect.ymin < usable.ymin - 1e-6
+                                        or outer_rect.xmax > usable.xmax + 1e-6
+                                        or outer_rect.ymax > usable.ymax + 1e-6
+                                        or any(outer_rect.intersects(obs) for obs in obstacles)
+                                        or any(outer_rect.intersects(prev) for prev in placed_boxes)):
+                                    ok = False
+                                    break
+                                placed_boxes.append(outer_rect)
+                                placements[av["view_id"]] = {
+                                    "type": av["type"],
+                                    "center_mm": [round(cx, 2), round(cy, 2)],
+                                    "view_bbox_mm": geom_rect.to_dict(),
+                                    "outer_zone_mm": outer_rect.to_dict(),
+                                    "scale": av.get("local_scale")
+                                }
+                            if not ok:
+                                break
+                        if ok:
+                            return _finish_result(placements)
+        return None
     front = next((v for v in primary if v["type"] == "Front"), primary[0])
     view_index = {v["view_id"]: v for v in views}
     positions = {front["view_id"]: (0, 0)}
@@ -157,16 +251,6 @@ def try_layout_views_on_a3(
             pending.remove(view)
         if len(pending) == before:
             raise ValueError("Unresolved or cyclic primary view parent.")
-
-    def scaled_wh(view):
-        if view["type"] == "Detail":
-            if not view.get("local_scale") or not view.get("detail_radius_mm"):
-                raise ValueError("Detail requires local_scale and detail_radius_mm.")
-            diameter = 2.0 * float(view["detail_radius_mm"]) * parse_scale(view["local_scale"])[2]
-            return diameter, diameter
-        width, height = projected_view_size_mm(bbox_xyz, view["projection_direction"])
-        factor = parse_scale(view["local_scale"])[2] if view.get("local_scale") else scale_factor
-        return width * factor, height * factor
 
     geometry = {v["view_id"]: scaled_wh(v) for v in primary}
     def grid_centers(axis):
@@ -254,17 +338,7 @@ def try_layout_views_on_a3(
                     break
 
         if ok:
-            total_geom_area = sum([
-                (p["view_bbox_mm"]["xmax"] - p["view_bbox_mm"]["xmin"])
-                * (p["view_bbox_mm"]["ymax"] - p["view_bbox_mm"]["ymin"])
-                for p in placements.values()
-            ])
-            usable_net_area = usable.width * usable.height - (tb["xmax"] - tb["xmin"]) * (tb["ymax"] - tb["ymin"])
-            fill_ratio = total_geom_area / max(usable_net_area, 1.0)
-            return {
-                "fill_ratio": round(fill_ratio, 3),
-                "view_placements": placements
-            }
+            return _finish_result(placements)
 
     return None
 

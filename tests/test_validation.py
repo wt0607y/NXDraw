@@ -347,10 +347,45 @@ class ValidationCases(unittest.TestCase):
 
     def test_notes_encode_switches_font_for_iso_gdt_symbols(self):
         import nx_notes
+        from layout_and_scale import load_profile
+        prof = load_profile()
+        self.assertEqual(prof["fonts"]["chinese_nx_font"], "chinesef_fs")
+        self.assertEqual(prof["fonts"]["ascii_nx_font"], "kanji")
+        self.assertTrue(prof["fonts"]["forbid_truetype_fonts"])
         encoded = nx_notes._encode("1. 非刚性 Ⓕ 与包容 Ⓔ 及轮廓 ⌓ 0.2", base=1, symbol=2, latin=3)
         self.assertIn("<F2>Ⓕ", encoded)
         self.assertIn("<F2>Ⓔ", encoded)
         self.assertIn("<F2>⌓", encoded)
+        self.assertIn("<F3> 0.2", encoded)
+
+    def test_cross_sheet_detail_view_allowed_while_ortho_rejected(self):
+        from layout_and_scale import compute_optimal_a3_scale_and_layout, load_profile
+        profile = load_profile()
+        self.plan["sheets"] = [{"sheet_id": "S1", "name": "S1"}, {"sheet_id": "S2", "name": "S2"}]
+        self.plan["views"][0]["sheet_id"] = "S1"
+        self.plan["views"][1]["sheet_id"] = "S1"
+        for idx, letter in enumerate(("K", "L", "M", "N", "P", "R", "T")):
+            self.plan["views"].append({
+                "view_id": "V_DET_" + letter, "type": "Detail", "projection_direction": [0, 0, 1],
+                "sheet_id": "S2", "parent_view_id": "V_FRONT",
+                "detail_center_feat_id": "F_02", "detail_radius_mm": 6.0, "local_scale": "4:1",
+                "purpose": "Cross-sheet magnified detail " + letter
+            })
+        layout = compute_optimal_a3_scale_and_layout(self.plan, self.context, profile)
+        self.plan["sheet_scale"] = layout["sheet_scale"]
+        self.plan["sheet_layout"] = {k: layout[k] for k in ("computed_by", "fill_ratio", "view_placements")}
+        self.plan["local_notes"] = [{
+            "note_id": "N_01", "feat_id": "F_02", "view_id": "V_DET_K", "text": "键根清角 R0.05 最大"
+        }]
+        for sf in self.plan["surface_finish"]:
+            sf.setdefault("view_id", "V_SECTION")
+        self.assertEqual(self.codes(), set())
+        # Cross-sheet primary orthographic child (Side on S2 with parent on S1) must still be rejected
+        self.plan["views"].append({
+            "view_id": "V_BAD_SIDE", "type": "Side", "projection_direction": [1, 0, 0],
+            "sheet_id": "S2", "parent_view_id": "V_FRONT", "purpose": "Illegal cross-sheet ortho"
+        })
+        self.assertIn("INVALID_SHEET_ASSIGNMENT", self.codes())
 
     def test_profile_surface_multiface_requires_cz(self):
         self.context["features"][0]["count"] = 2

@@ -73,4 +73,9 @@ ISO 5459 基准使用以下三种附着。字框边中点与三角形之间采�
 3. **GD&T 框格箭头与引线方向**：
    - 表面框格使用实心箭头。用水平短线贴到框格对应边的正中点，竖向接口时框格随正交方向旋转。圆柱度与跳动共用同一圆柱界线语义，分别核验实际落点。
    - 双箭头尺寸的轴线/中面框格沿箭头方向接出，竖向尺寸用旋转后的原生框格。回读以箭头、框边中点和原生关联为准。单箭头孔径的尺寸文字与关联的位置度框格成组排布。
-4. **技术要求左对齐**：技术要求文本块必须设置 `HorizontalTextJustification = Left`、`AlignPosition = TopLeft` 左对齐排版，杜绝居中或右对齐。
+4. **技术要求左对齐与 `chinesef_fs` + `kanji` 统一字库**：技术要求及所有局部注释文本块必须左对齐（`HorizontalTextJustification = Left`），中文统一使用 NX 单线字库 `chinesef_fs`、英文与数字统一使用 `kanji`（字高 `3.5 mm`），严禁混用 `Microsoft YaHei`/`SimHei` 等粗黑 Windows TrueType 字体导致图面笔画粗细不一。
+5. **原生倒角、原生引线注释、原生孔标注与禁画假直线红线**：
+   - 倒角必须使用 `CreateChamferDimensionBuilder` 原生倒角尺寸命令；
+   - 局部引线注释必须使用 `CreateDraftingNoteBuilder` 并通过 `LeaderData`（`FilledArrow`）关联几何边；
+   - 孔与螺纹必须使用 `CreateHoleCalloutDimensionBuilder`（`HoleCallout`）或 `CreateRadialDimensionBuilder(IsHoleStyle=True)` + 标准 `⌴`/`↧` 符号与双行公差，禁止手写“通 沉 深”散装文本；
+   - **严禁**在图纸页用 `CreateLine` 手画假引线、多线拼凑假箭头或扇形填充假基准三角。

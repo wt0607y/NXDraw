@@ -132,34 +132,48 @@ def _commit(part, old, lines, font, size, zone):
         b.Style.LetteringStyle.GeneralTextFont = font
         b.Style.LetteringStyle.HorizontalTextJustification = NXOpen.Annotations.TextJustification.Left
         b.Style.LetteringStyle.GeneralTextSize = size
-        b.Style.LetteringStyle.GeneralTextAspectRatio = 0.9
+        b.Style.LetteringStyle.GeneralTextAspectRatio = 1.0
         b.Text.TextBlock.SetText(lines)
         return b.Commit()
     finally:
         b.Destroy()
 
 
+def resolve_58_fonts(part, profile=None):
+    """Return (chinese_font_id, symbol_font_id, ascii_font_id) strictly using 58-template NX stroke fonts
+    (Chinese = chinesef_fs, English/ASCII = kanji). Windows TrueType prose fonts (Microsoft YaHei / SimHei)
+    are strictly forbidden to keep uniform stroke weight across dimensions, FCFs, datums, and notes."""
+    import NXOpen
+
+    fonts_cfg = (profile or {}).get("fonts") or {}
+    cn_name = fonts_cfg.get("chinese_nx_font", "chinesef_fs")
+    en_name = fonts_cfg.get("ascii_nx_font", "kanji")
+    sym_name = fonts_cfg.get("symbol_fallback_font", "Segoe UI Symbol")
+
+    font = part.Fonts.AddFont(cn_name, NXOpen.FontCollection.Type.Nx)
+    try:
+        latin = part.Fonts.AddFont(en_name, NXOpen.FontCollection.Type.Nx)
+    except NXOpen.NXException:
+        latin = font
+    try:
+        sym = part.Fonts.AddFont(sym_name, NXOpen.FontCollection.Type.Standard)
+    except NXOpen.NXException:
+        sym = latin
+    return font, sym, latin
+
+
 def place_notes(part, plan, profile):
     import NXOpen
 
     _template_notes(part)
-    sym = part.Fonts.AddFont("Segoe UI Symbol", NXOpen.FontCollection.Type.Standard)
-    for name in ("Microsoft YaHei", "微软雅黑", "SimHei", "黑体", "SimSun", "宋体"):
-        try:
-            font = part.Fonts.AddFont(name, NXOpen.FontCollection.Type.Standard)
-            latin = font
-            break
-        except NXOpen.NXException:
-            continue
-    else:
-        font = part.Fonts.AddFont("chinesef_fs", NXOpen.FontCollection.Type.Nx)
-        latin = sym
+    font, sym, latin = resolve_58_fonts(part, profile)
     region = profile["sheet_a3_mm"]["general_notes_zone"]
     zone = [float(region[k]) for k in ("xmin", "ymin", "xmax", "ymax")]
     logical = ["技术要求"] + list(plan["general_notes"])
     note = None
     available = zone[2] - zone[0] - 2.0
-    for height in (3.0, 2.5):
+    heights = tuple((profile.get("fonts") or {}).get("compact_notes_heights_mm") or (3.5, 3.0, 2.5))
+    for height in heights:
         budget = available / (height * 1.10)
         for attempt in range(4):
             groups = [_wrap(s, budget) for s in logical]

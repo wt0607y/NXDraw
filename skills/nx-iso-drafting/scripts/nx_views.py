@@ -265,9 +265,10 @@ def _detail(part, parent, spec, context, xy):
         b.Destroy()
 
 
-def create_views(session, part, comp, plan, context, layout, report=None):
+def create_views(session, part, comp, plan, context, layout, report=None, existing_views=None):
     import NXOpen
-    views = {}
+    views = dict(existing_views or {})
+    created_here = {}
     todo = list(plan["views"])
     while todo:
         candidates = [v for v in todo if not v.get("parent_view_id") or v["parent_view_id"] in views]
@@ -290,15 +291,16 @@ def create_views(session, part, comp, plan, context, layout, report=None):
                 raise RuntimeError("NX did not create view " + vid)
             view.SetUserAttribute(VIEW_ID, -1, vid, NXOpen.Update.Option.Now)
             views[vid] = view
+            created_here[vid] = view
             todo.remove(spec)
     update(session, "Refresh native drawing views")
     if report is not None:
         import NXOpen.UF
         uf = NXOpen.UF.UFSession.GetUFSession()
         anchors = report.setdefault("model_origin_on_sheet_before_annotations", {})
-        for vid, view in views.items():
+        for vid, view in created_here.items():
             anchors[vid] = list(uf.View.MapModelToDrawing(view.Tag, [0.0, 0.0, 0.0]))
-    return views
+    return created_here
 
 
 def _selected(builder):

@@ -244,6 +244,10 @@ def _change_dimension(part, obj, kind, choice, offset=None):
     factory = (
         part.Dimensions.CreateAngularDimensionBuilder
         if "Angular" in kind
+        else part.Dimensions.CreateChamferDimensionBuilder
+        if "Chamfer" in kind
+        else part.Dimensions.CreateHoleCalloutDimensionBuilder
+        if kind == "HoleCalloutDimension"
         else part.Dimensions.CreateLinearDimensionBuilder
         if kind == "CylindricalDimension" or kind in LINEAR_TYPES
         else part.Dimensions.CreateRadialDimensionBuilder

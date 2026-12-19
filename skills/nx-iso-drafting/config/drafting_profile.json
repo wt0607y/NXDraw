@@ -46,6 +46,15 @@
     "view_annotation_margin_mm": 24.0,
     "inter_view_gap_mm": 18.0
   },
+  "fonts": {
+    "chinese_nx_font": "chinesef_fs",
+    "ascii_nx_font": "kanji",
+    "symbol_fallback_font": "Segoe UI Symbol",
+    "standard_text_height_mm": 3.5,
+    "compact_notes_heights_mm": [3.5, 3.0, 2.5],
+    "forbid_truetype_fonts": true,
+    "forbid_fake_leader_lines": true
+  },
   "iso_standards": {
     "projection_method": "ISO_FIRST_ANGLE",
     "fundamental_principle": "ISO 8015",

@@ -17,9 +17,13 @@ def page_views(plan):
             raise ValueError("Missing or unknown sheet for view " + view["view_id"])
         by_id[sid].append(view)
         owners[view["view_id"]] = sid
+    cross_sheet_allowed = ("Detail", "Section", "HalfSection", "SteppedSection", "RevolvedSection")
+    order = {sid: idx for idx, sid in enumerate(ids)}
     for view in plan["views"]:
         parent = view.get("parent_view_id")
         if parent and owners.get(parent) != owners[view["view_id"]]:
+            if view.get("type") in cross_sheet_allowed and parent in owners and order[owners[parent]] < order[owners[view["view_id"]]]:
+                continue
             raise ValueError("Projected parents and children must occupy the same sheet: " + view["view_id"])
     if any(not group for group in by_id.values()):
         raise ValueError("Each drawing sheet must have at least one planned view.")
@@ -33,7 +37,7 @@ def sheet_plans(plan, layout):
         local = dict(plan)
         local.pop("sheets", None)
         local["views"] = views
-        for group in ("datums", "dimensions", "gdt_frames", "surface_finish"):
+        for group in ("datums", "dimensions", "gdt_frames", "surface_finish", "local_notes"):
             local[group] = [item for item in plan.get(group, []) if item.get("view_id") in selected
                             or (len(plan.get("sheets", [])) <= 1 and not item.get("view_id"))]
         placement = dict(layout)

@@ -567,6 +567,16 @@ class PlanValidator(object):
                 self.add_error("UNKNOWN_FEATURE_REF", tid, "Datum target references unknown feature.", "Use an extracted feat_id.")
             if dt.get("datum_label") not in self.datums_by_label:
                 self.add_error("UNKNOWN_DATUM_REF", tid, "Datum target references undefined datum.", "Define datum in datums[].")
+        seen_notes = set()
+        for ln in self.plan.get("local_notes", []):
+            nid = str(ln.get("note_id", ""))
+            if nid in seen_notes:
+                self.add_error("DUPLICATE_NOTE_ID", nid, "Duplicate local_notes note_id.", "Assign unique N_xx IDs.")
+            seen_notes.add(nid)
+            if ln.get("view_id") not in self.views_by_id:
+                self.add_error("UNKNOWN_VIEW_REF", nid, "Local note references unknown view.", "Use an existing view_id.")
+            if ln.get("feat_id") not in self.features_by_id:
+                self.add_error("UNKNOWN_FEATURE_REF", nid, "Local note references unknown feature.", "Use an extracted feat_id.")
         seen_balloons = set()
         for bl in self.plan.get("balloons", []):
             bno = bl.get("item_no")
