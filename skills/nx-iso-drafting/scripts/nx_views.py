@@ -92,7 +92,8 @@ def create_drawing(session, job, plan, title_reader):
     sheets = list(part.DrawingSheets)
     if not sheets:
         raise ValueError("The 58 A3 template has no drawing sheet")
-    numerator, denominator, _ = parse_scale(plan["sheet_scale"])
+    first_sheet_scale = (plan.get("sheets") or [{}])[0].get("sheet_scale") or plan["sheet_scale"]
+    numerator, denominator, _ = parse_scale(first_sheet_scale)
     for sheet in sheets:
         sheet.Open()
         if abs(sheet.Length - 420.0) > 0.1 or abs(sheet.Height - 297.0) > 0.1:
@@ -265,6 +266,22 @@ def _detail(part, parent, spec, context, xy):
         b.Destroy()
 
 
+def _view_scale(spec, plan, layout=None):
+    """Resolve effective scale string for a view (local_scale > placement scale > per-sheet > global)."""
+    if spec.get("local_scale"):
+        return spec["local_scale"]
+    if layout and spec["view_id"] in layout.get("view_placements", {}):
+        placed_scale = layout["view_placements"][spec["view_id"]].get("scale")
+        if placed_scale:
+            return placed_scale
+    sid = spec.get("sheet_id")
+    if sid:
+        for sheet_spec in (plan.get("sheets") or []):
+            if isinstance(sheet_spec, dict) and sheet_spec.get("sheet_id") == sid and sheet_spec.get("sheet_scale"):
+                return sheet_spec["sheet_scale"]
+    return plan["sheet_scale"]
+
+
 def create_views(session, part, comp, plan, context, layout, report=None, existing_views=None):
     import NXOpen
     views = dict(existing_views or {})
@@ -279,14 +296,15 @@ def create_views(session, part, comp, plan, context, layout, report=None, existi
             xy = layout["view_placements"][vid]["center_mm"]
             parent = views.get(spec.get("parent_view_id"))
             kind = spec["type"]
+            eff_scale = parse_scale(_view_scale(spec, plan, layout))
             if kind in ("Section", "HalfSection", "SteppedSection", "RevolvedSection"):
-                view = _section(part, parent, spec, context, xy, parse_scale(plan["sheet_scale"]))
+                view = _section(part, parent, spec, context, xy, eff_scale)
             elif kind == "Detail":
                 view = _detail(part, parent, spec, context, xy)
             elif kind in ("Top", "Side", "Auxiliary") and parent is not None:
-                view = _projected(part, parent, xy, parse_scale(plan["sheet_scale"]))
+                view = _projected(part, parent, xy, eff_scale)
             else:
-                view = _base(part, comp, spec, xy, parse_scale(plan["sheet_scale"]))
+                view = _base(part, comp, spec, xy, eff_scale)
             if view is None:
                 raise RuntimeError("NX did not create view " + vid)
             view.SetUserAttribute(VIEW_ID, -1, vid, NXOpen.Update.Option.Now)
@@ -388,7 +406,7 @@ def reconcile_views(part, plan, context, layout, report):
             raise RuntimeError("Wrong native type or out-of-date view " + vid)
         parent = views.get(spec.get("parent_view_id"))
         actual_scale, normal = measured_orientation(uf, v)
-        target_scale = parse_scale(spec["local_scale"] if kind == "Detail" else plan["sheet_scale"])[2]
+        target_scale = parse_scale(_view_scale(spec, plan, layout))[2]
         if abs(actual_scale-target_scale) > 1e-5:
             raise RuntimeError("{} actual scale {} expected {}".format(vid, actual_scale, target_scale))
         if hasattr(v, "GetDrawingReferencePoint"):

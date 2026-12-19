@@ -175,7 +175,13 @@ def check_title(part, baseline, context, plan):
         raise ValueError("Cannot identify a unique {} component for the title".format("/".join(allowed_refs)))
     component = sources[0]
     values = _values(component.Prototype)
+    expected_scales = [
+        parse_scale(s.get("sheet_scale") or plan["sheet_scale"])[2]
+        for s in (plan.get("sheets") or [])
+        if isinstance(s, dict)
+    ] or [parse_scale(plan["sheet_scale"])[2]]
     observed = {}
+    observed_scales = []
     links = []
     text = part.Annotations.CreateAssociativeText()
     try:
@@ -185,8 +191,10 @@ def check_title(part, baseline, context, plan):
             for match in FORMULA.finditer(raw):
                 key = match.group("key")
                 if key == "$SH_SHEET_SCALE_NUMERATOR":
-                    if abs(parse_scale(value)[2] - parse_scale(plan["sheet_scale"])[2]) > 1.0e-6:
+                    val_scale = parse_scale(value)[2]
+                    if all(abs(val_scale - exp) > 1.0e-6 for exp in expected_scales):
                         raise ValueError("Incorrect reopened title scale: " + value)
+                    observed_scales.append(value)
                     observed["scale"] = value
                     continue
                 canonical = _ALIASES.get(key.upper())
@@ -220,6 +228,10 @@ def check_title(part, baseline, context, plan):
                 links.append({"row": row["row"], "col": row["col"], "title": source[0], "control": token})
     finally:
         _dispose(text)
+    if len(expected_scales) > 1 and observed_scales:
+        if sorted(round(parse_scale(v)[2], 6) for v in observed_scales) != sorted(round(e, 6) for e in expected_scales):
+            raise ValueError("Per-sheet title scales {} do not match planned scales".format(observed_scales))
+        observed["scales"] = observed_scales
     if set(TITLE_KEYS).difference(observed) or "scale" not in observed:
         raise ValueError("A required master or sheet field is absent from the 58 title block")
     return {

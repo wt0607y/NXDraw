@@ -1,0 +1,61 @@
+# COLLABORATION.md — Codex × Antigravity 联合维护协议
+
+本仓库 (`C:\Grind\codex\NX\NXDraw`) 由 **Codex** 与 **Antigravity** 共同维护，目标是持续打磨 `nx-iso-drafting` 技能，使真实工业零件在 **Siemens NX 12 ～ NX 2606+** 中一次稳定产出符合最新 **ISO GPS（ISO 8015 / 1101 / 2692 / 5458 / 5459 / 14405-1 / 286 / 22081:2021）** 与 **58 图纸 A3 模板规范** 的工程图。
+
+---
+
+## 1. 角色定位与对话标识
+
+| 协作者 | 会话 / Thread ID | 本地只读日志路径（按需查阅上下文） | 主要职责 |
+| :--- | :--- | :--- | :--- |
+| **Codex（主出图 & NX 实机）** | `01a24447-817c-7192-a184-5f53e665f42f` | `C:\Users\Administrator\.codex\sessions\2026\12\05\rollout-2026-12-05T11-37-46-01a24447-817c-7192-a184-5f53e665f42f.jsonl` | 日常工程图出图主力、NX 12 / 2606 真机 NXOpen API 联调与冷启动回读、`NX_Template` 58 模板维护、真件端到端验收 |
+| **Antigravity（标准门禁 & 复盘加固）** | `d1384f74-4f54-4764-9e94-edd5f15e68f9` | `C:\Users\Administrator\.gemini\antigravity\brain\d1384f74-4f54-4764-9e94-edd5f15e68f9\.system_generated\logs\transcript.jsonl` | ISO GPS 规则与标准隔离、离线校验器/排版算法加固、案例库与单测、CI 维护、审图缺陷根因剖析与技能升级 |
+
+---
+
+## 2. 协作与同步硬规则
+
+1. **Git 为唯一真相源**：所有规范修复、脚本加固、踩坑经验必须落库到 `C:\Grind\codex\NX\NXDraw` 并保持小步 Commit；网络通畅时及时 `git push origin main` 到 `wt0607y/NXDraw`。
+2. **双端技能强制同步**：任意一方修改 `skills/nx-iso-drafting/` 后，必须执行两条同步命令确保双方运行同一版本：
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -TargetDir "C:\Users\Administrator\.codex\skills"
+   ```
+3. **Python 3.6+ 零依赖基线**：所有脚本修改后必须在 NX 12 内置 Python 3.6.5 下全绿：
+   ```powershell
+   & "C:\Program Files\Siemens\NX 12.0\SIMULATION\samcef\Exec\Python365\python.exe" -m unittest discover -s tests -p "test_*.py"
+   ```
+4. **防冲突与互斥锁**：
+   - 动手前先看 `git status`、最新 `git log -n 5` 与本文档下方的 **交接看板**；
+   - 严禁双方同时编辑同一脚本文件；
+   - **NX 单实例互斥**：本机同一时刻只允许一方运行 `run_journal.exe` 批处理，严禁并发启 NX 或强杀桌面 NX 进程。
+5. **制图红线（历次教训沉淀）**：
+   - **58 字库铁律**：中文固定 `chinesef_fs`，英文/数字/公差/分区/符号字符固定 `kanji`，标准字高 `3.5 mm`、宽高比 `1.0`；严禁 Windows TrueType（`Microsoft YaHei`/`SimHei`/`Arial` 等）；
+   - **严禁手画伪标注**：禁止使用 `part.Curves.CreateLine` 在图纸页绘制假引线、假箭头、假基准实心三角；
+   - **原生对象强制对应**：倒角用 `CreateChamferDimensionBuilder`；局部指引注释用 `CreateDraftingNoteBuilder` + `LeaderData(FilledArrow)`；基准用 `CreateDraftingDatumFeatureSymbolBuilder(FilledDatum)`；公差框用 `CreateDraftingFeatureControlFrameBuilder(FilledArrow)`；孔与螺纹孔用 `CreateHoleCalloutDimensionBuilder` 或单箭头 `CreateRadialDimensionBuilder(IsHoleStyle=True)`。
+
+---
+
+## 3. 实时交接看板（Backlog & Handoff）
+
+### 已完成（Antigravity → 交付给 Codex）
+- [x] `837c121`：锁死 58 单线双字库（`chinesef_fs` + `kanji`）、禁 TrueType、新增原生倒角 `CreateChamferDimensionBuilder` / 原生孔标注 `CreateHoleCalloutDimensionBuilder` / 原生带 `FilledArrow` 指引注释 `local_notes[]`、支持跨页纯 `Detail` 视图自动网格排布、新增图纸页零手画 `CreateLine` 硬门禁。
+- [x] 本轮离线收口（详见最新 Commit）：
+  - 修复 Codex 复查指出的 `validate_plan.py` 3 处门禁漏拦：次框 `secondary_frame` 参与 `0Ⓜ`/`Ⓜ`/`Ⓛ` 余壁校核、`SZ` 不得绕过 `<6 DOF` 孔组 `CZ` 要求、技术要求拦截美标 `CR`/`ST`（且不误伤 `40Cr`/`STI`）；
+  - 贯通逐页比例 `sheets[].sheet_scale` 到 `nx_sheets.py`、`nx_views.py` 与 `nx_title.py`；
+  - 修复 `.github/workflows/ci.yml` 中 Ubuntu runner 上 Python `3.8` 不可用报错（更新为 `["3.10", "3.11", "3.12"]`）。
+
+### 待 Codex 接棒（NX 12 / 2606 实机联调与真件验收）
+- [ ] **T1（模板恢复）**：配合 `nx-template` 恢复 `C:\Grind\codex\NX\NX_Template` 与本机 `ZNX_Template`（`nx_GB_Custom_Drafting_Standard_site.dpv`、`58A3-noviews-template.prt`、`58A3-noviews-asm-template.prt`）中中文=`chinesef_fs`、英文/数字/公差/分区=`kanji` 的字库槽位。
+- [ ] **T2（新原生能力真机复核）**：在 NX 12 + NX 2606 上实机验证本次合入的原生倒角尺寸、原生孔标注、原生带 `FilledArrow` 局部注释、`sheets[].sheet_scale` 逐页比例、以及零 `CreateLine` 门禁；同时排查 NX 12 保存含双框格副本时关闭阶段报错的原因。
+- [ ] **T3（补齐剩余原生对象）**：将样板已定义的**基准目标（Datum Target）**、**装配球标（ID Symbol / Balloon）**与**明细栏（Parts List）**接入 `nx_annotations.py` 的建图与冷启动回读清单。
+- [ ] **T4（真件闭环试金石）**：用更新后的 `nx-iso-drafting` 完成 `A6.5_箱体机加_4mm_R04` 返修（最后装配图只要上下箱体、不要上盖），确认 300 DPI PNG 字体一致、零假引线、零悬空关联，并将实机踩坑点回写到本节下方的演进记录。
+
+---
+
+## 4. 踩坑与演进记录
+
+| 日期 | 维护者 | Commit / 样件 | 发现问题与固化措施 |
+| :--- | :--- | :--- | :--- |
+| 2026-12-07 | Codex | `b6c2718` 实机复查 | 确认双框格与 `UZ` 在 NX 12/2606 回读通过、`Ⓡ` 仅 2606 通过；暴露 `secondary_frame` 余壁漏检、`SZ` 绕过 `CZ`、`CR`/`ST` 漏拦、逐页比例未贯通及基准目标/球标/明细栏缺口 |
+| 2026-12-19 | Antigravity | `837c121` + R04 复盘 | 定位 R04 绕过技能的根因（第 2 页纯 Detail 跨页被拒导致手画 `CreateLine` 与混用 TrueType）；升级双字库锁死、原生倒角/孔标注/指引注释、跨页纯 Detail 布局、零手画 `CreateLine` 门禁，并收口全部 3 处校验缺口与逐页比例 |

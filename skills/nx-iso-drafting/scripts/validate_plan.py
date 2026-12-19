@@ -107,6 +107,9 @@ CROSS_STANDARD_CONTAMINATION_RE = re.compile(
     r"(?:ASME\s*Y14\.5|ANSI\s*Y14\.5|Rule\s*#?1|第一法则|GB/T\s*1804|GB/T\s*1184|ISO\s*2768|SEP\s*REQT|SIM\s*REQT|\bRFS\b|\bAVG\b|Ⓢ|Ⓤ)",
     re.IGNORECASE
 )
+CROSS_STANDARD_CASE_SENSITIVE_RE = re.compile(
+    r"(?:\bCR\b|\bCR(?=\d)|\bST\b|<ST>|⟨ST⟩)"
+)
 
 
 class Issue(object):
@@ -347,6 +350,13 @@ class PlanValidator(object):
                 "sheet_scale '{0}' is not in allowed ISO 5455 / intermediate scale sequence.".format(self.plan.get("sheet_scale")),
                 "Run scripts/layout_and_scale.py to select a valid A3 scale."
             )
+        for s_item in self.plan.get("sheets", []):
+            if isinstance(s_item, dict) and s_item.get("sheet_scale") and s_item["sheet_scale"] not in self.valid_scales:
+                self.add_error(
+                    "INVALID_SCALE", str(s_item.get("sheet_id", "SHEETS")),
+                    "Per-sheet sheet_scale '{0}' is not in allowed ISO 5455 / intermediate scale sequence.".format(s_item["sheet_scale"]),
+                    "Choose a scale configured in drafting_profile.json."
+                )
 
         # ISO 22081:2021 general tolerance validation
         gen_tol = self.plan.get("general_tolerance")
@@ -1062,8 +1072,6 @@ class PlanValidator(object):
         count = feat.get("count")
         if not isinstance(count, int) or count < 2:
             return
-        if separate_zone:
-            return
         # Collect constrained DOFs from referenced datums
         constrained_dofs = set()  # type: Set[str]
         for ref in datum_refs:
@@ -1072,14 +1080,20 @@ class PlanValidator(object):
                 if d_obj:
                     for dof in d_obj.get("dof_constrained", []):
                         constrained_dofs.add(str(dof))
-        # If pattern/coplanar surface group is not fully locked (<6 DOF), ISO 5458/1101 requires CZ!
+        # Under ISO 5458:2017, a multi-feature Position pattern with partial datum lock (<6 DOF,
+        # e.g. 5/6 DOF |A|B|) requires CZ; SZ cannot bypass CZ because separate zones decouple
+        # the unlocked DOF between holes in the pattern. SZ opt-out is only allowed for
+        # ProfileSurface patches or fully constrained (6/6 DOF) datum systems.
         if len(constrained_dofs) < 6 and not combined_zone:
+            if separate_zone and symbol == "ProfileSurface":
+                return
             self.add_error(
                 "ISO_5458_MISSING_CZ", gid,
-                "Multi-feature group {0} ({1}x, {2}) with partial datum lock ({3}/6 DOF) requires 'CZ' per ISO 5458/1101.".format(
-                    fid, count, symbol, len(constrained_dofs)
+                "Multi-feature group {0} ({1}x, {2}) with partial datum lock ({3}/6 DOF) requires 'CZ' per ISO 5458/1101{4}.".format(
+                    fid, count, symbol, len(constrained_dofs),
+                    " ('SZ' cannot bypass 'CZ' on an under-constrained Position pattern)" if separate_zone else ""
                 ),
-                "Set combined_zone=true (CZ) or add a tertiary clocking datum C locking the remaining DOF."
+                "Set combined_zone=true (CZ) and separate_zone=false, or add a tertiary clocking datum C locking the remaining DOF."
             )
 
     def _check_form_vs_size(
@@ -1194,6 +1208,11 @@ class PlanValidator(object):
         self._check_gdt_datum_refs(sgid, fid, s_sym, s_mod, s_datums, feat=feat, combined_zone=s_cz)
         self._check_iso5458_combined_zone(sgid, fid, s_sym, s_cz, feat, s_datums, separate_zone=s_sz)
         self._check_redlines(sgid, fid, s_tol, s_mod, roles)
+        if isinstance(s_tol, (int, float)):
+            sec_gdt = dict(secondary)
+            sec_gdt.setdefault("mmvs_check", primary.get("mmvs_check"))
+            self._check_zero_m_and_mmvs(sgid, fid, float(s_tol), s_mod, feat, roles, dimensions, sec_gdt)
+            self._check_lmr_and_lmvs(sgid, fid, float(s_tol), s_mod, feat, roles, dimensions, sec_gdt)
 
     def _check_redlines(self, gid: str, fid: str, tol_val: Any, zone_mod: str, roles: Set[str]) -> None:
         red_hits = roles.intersection(REDLINE_NO_M_ROLES)
@@ -1404,7 +1423,12 @@ class PlanValidator(object):
                 "ISO 22081:2021 has NO tolerance class suffix (like -mK/-fH).",
                 "State explicit general surface profile and linear size tolerance values per ISO 22081."
             )
-        hit = CROSS_STANDARD_CONTAMINATION_RE.search(notes_text) or CROSS_STANDARD_CONTAMINATION_RE.search(standard_text)
+        hit = (
+            CROSS_STANDARD_CONTAMINATION_RE.search(notes_text)
+            or CROSS_STANDARD_CONTAMINATION_RE.search(standard_text)
+            or CROSS_STANDARD_CASE_SENSITIVE_RE.search(notes_text)
+            or CROSS_STANDARD_CASE_SENSITIVE_RE.search(standard_text)
+        )
         if hit:
             self.add_error(
                 "CROSS_STANDARD_CONTAMINATION", "GENERAL_NOTES",

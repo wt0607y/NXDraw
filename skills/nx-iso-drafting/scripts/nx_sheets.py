@@ -32,10 +32,17 @@ def page_views(plan):
 
 def sheet_plans(plan, layout):
     """Yield (sheet_id, per-sheet plan, per-sheet layout), preserving global entity IDs."""
+    sheet_scales = {
+        s["sheet_id"]: s["sheet_scale"]
+        for s in (plan.get("sheets") or [])
+        if isinstance(s, dict) and s.get("sheet_id") and s.get("sheet_scale")
+    }
     for sid, views in page_views(plan):
         selected = {v["view_id"] for v in views}
         local = dict(plan)
         local.pop("sheets", None)
+        if sid in sheet_scales:
+            local["sheet_scale"] = sheet_scales[sid]
         local["views"] = views
         for group in ("datums", "dimensions", "gdt_frames", "surface_finish", "local_notes"):
             local[group] = [item for item in plan.get(group, []) if item.get("view_id") in selected
@@ -62,8 +69,9 @@ def create_sheets(part, plan, template_path):
     original_cells = _formulas(title_cells(part))
     created = []
     uf = NXOpen.UF.UFSession.GetUFSession()
-    numerator, denominator, _ = parse_scale(plan["sheet_scale"])
     for index, spec in enumerate(specs):
+        page_scale = spec.get("sheet_scale") or plan["sheet_scale"]
+        numerator, denominator, _ = parse_scale(page_scale)
         if index == 0:
             sheet = existing[0]
         else:

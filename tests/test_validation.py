@@ -179,12 +179,21 @@ class ValidationCases(unittest.TestCase):
         self.assertIn("PLANAR_DATUM_REF_FORBIDS_M", self.codes())
 
     def test_cross_standard_contamination_blocked(self):
-        for bad in ("遵循 ASME Y14.5 第一法则", "未注公差按 GB/T 1804-m", "按 ISO 2768-mK", "非对称 Ⓤ 0.2", "基准 RFS Ⓢ", "直径 AVG"):
+        for bad in ("遵循 ASME Y14.5 第一法则", "未注公差按 GB/T 1804-m", "按 ISO 2768-mK",
+                    "非对称 Ⓤ 0.2", "基准 RFS Ⓢ", "直径 AVG",
+                    "受控半径 CR 2.0", "倒圆 CR2", "统计公差 ST", "公差 <ST>"):
             with self.subTest(bad=bad):
                 plan = copy.deepcopy(self.plan)
                 plan["general_notes"].append(bad)
                 codes = {i.code for i in PlanValidator(plan, self.context).run() if i.severity == "ERROR"}
                 self.assertIn("CROSS_STANDARD_CONTAMINATION", codes)
+        # Ensure legitimate materials/terms (40Cr, STI) are NOT false-flagged
+        for ok_note in ("材料 40Cr 调质 220~250HBW。", "钢丝螺套底孔按 STI 攻丝深 4。"):
+            with self.subTest(ok_note=ok_note):
+                plan = copy.deepcopy(self.plan)
+                plan["general_notes"].append(ok_note)
+                codes = {i.code for i in PlanValidator(plan, self.context).run() if i.severity == "ERROR"}
+                self.assertNotIn("CROSS_STANDARD_CONTAMINATION", codes)
 
     def test_lmr_lmvs_wall_and_envelope_redundancy(self):
         dim = next(d for d in self.plan["dimensions"] if d["dim_id"] == "D_05")
@@ -397,6 +406,49 @@ class ValidationCases(unittest.TestCase):
             "related_ted_dim_ids": ["D_06"], "view_id": "V_SECTION"
         })
         self.assertIn("ISO_5458_MISSING_CZ", self.codes())
+
+    def test_secondary_frame_0m_wall_violation_caught(self):
+        gdt = next(g for g in self.plan["gdt_frames"] if g["gdt_id"] == "G_05")
+        gdt["tolerance_value"] = 0.20
+        gdt["zone_modifier"] = "NONE"
+        gdt["secondary_frame"] = {
+            "symbol": "Position", "diameter_zone": True, "tolerance_value": 0.0,
+            "zone_modifier": "M", "combined_zone": True,
+            "datums": [{"label": "A", "modifier": "NONE"}]
+        }
+        self.context["features"][3]["min_edge_distance_mm"] = 3.9
+        issues = self.issues()
+        self.assertTrue(
+            any(i.code == "LMC_WALL_THICKNESS_VIOLATION" and "1.400 mm" in i.message for i in issues),
+            "Expected secondary_frame 0M wall check to intercept 1.400 mm wall: {}".format([i.to_dict() for i in issues])
+        )
+
+    def test_sz_cannot_bypass_underconstrained_position_cz(self):
+        gdt = next(g for g in self.plan["gdt_frames"] if g["gdt_id"] == "G_05")
+        gdt["combined_zone"] = False
+        gdt["separate_zone"] = True
+        self.assertIn("ISO_5458_MISSING_CZ", self.codes())
+
+    def test_per_sheet_scale_propagates_to_sheet_plans_and_nx_views(self):
+        from layout_and_scale import compute_optimal_a3_scale_and_layout, load_profile
+        from nx_sheets import sheet_plans
+        from nx_views import _view_scale
+        profile = load_profile()
+        self.plan["sheets"] = [
+            {"sheet_id": "S1", "name": "S1", "sheet_scale": "1:1"},
+            {"sheet_id": "S2", "name": "S2", "sheet_scale": "1:2"},
+        ]
+        self.plan["views"][0]["sheet_id"] = "S1"
+        self.plan["views"][1]["sheet_id"] = "S2"
+        self.plan["views"][1]["parent_view_id"] = "V_FRONT"
+        layout = compute_optimal_a3_scale_and_layout(self.plan, self.context, profile)
+        self.plan["sheet_scale"] = layout["sheet_scale"]
+        self.plan["sheet_layout"] = {k: layout[k] for k in ("computed_by", "fill_ratio", "view_placements")}
+        pages = dict((sid, (subplan, placement)) for sid, subplan, placement in sheet_plans(self.plan, layout))
+        self.assertEqual(pages["S1"][0]["sheet_scale"], "1:1")
+        self.assertEqual(pages["S2"][0]["sheet_scale"], "1:2")
+        self.assertEqual(_view_scale(self.plan["views"][1], self.plan, layout), "1:2")
+        self.assertEqual(_view_scale(self.plan["views"][1], pages["S2"][0], pages["S2"][1]), "1:2")
 
 
 if __name__ == "__main__":
